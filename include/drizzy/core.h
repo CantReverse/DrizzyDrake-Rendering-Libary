@@ -53,6 +53,19 @@ constexpr float Cross(Vec2 a, Vec2 b) { return a.x * b.y - a.y * b.x; }
 constexpr float LengthSq(Vec2 v) { return Dot(v, v); }
 inline float Length(Vec2 v) { return std::sqrt(Dot(v, v)); }
 constexpr float Clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+// std::floor and std::ceil, inline. Baseline x64 has no instruction for them (that came with SSE4.1), so the standard
+// ones are calls into the C runtime; layout code rounds positions several times per widget. Floats of 2^23 and up are
+// whole numbers already (and infinities and NaN pass through); below that the value fits an int exactly.
+DZ_FORCEINLINE float Floor(float v) {
+    if (!(std::fabs(v) < 8388608.0f)) return v;
+    const float t = float(int(v));  // toward zero
+    return t > v ? t - 1.0f : t;
+}
+DZ_FORCEINLINE float Ceil(float v) {
+    if (!(std::fabs(v) < 8388608.0f)) return v;
+    const float t = float(int(v));
+    return t < v ? t + 1.0f : t;
+}
 constexpr float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 constexpr Vec2 Lerp(Vec2 a, Vec2 b, float t) { return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t}; }
 constexpr Vec2 MinV(Vec2 a, Vec2 b) { return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y}; }
@@ -86,6 +99,17 @@ struct Rect {
         return {mn, MaxV(mn, MinV(max, r.max))};
     }
 };
+
+namespace detail {
+// memchr for the short strings that labels are: the C runtime call costs more than looking at a dozen bytes.
+DZ_FORCEINLINE const char* FindByte(const char* s, const char* end, char c) {
+    if (end - s > 48) return static_cast<const char*>(std::memchr(s, c, size_t(end - s)));
+    for (; s < end; ++s) {
+        if (*s == c) return s;
+    }
+    return nullptr;
+}
+} // namespace detail
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 3D math (used only by the world-space debug drawing in debug_draw.h; the 2D UI never needs it)

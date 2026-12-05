@@ -637,8 +637,8 @@ Vec2 DrawList::EmitText(const Font& font, float size, Vec2 pos, std::string_view
 
     const float ascent = font.Ascent() * size, descent = font.Descent() * size;
     const float lineAdvance = font.LineHeight() * size * lineSpacing;
-    const float startX = std::floor(pos.x + 0.5f);
-    float baseline = std::floor(pos.y + ascent + 0.5f);
+    const float startX = Floor(pos.x + 0.5f);
+    float baseline = Floor(pos.y + ascent + 0.5f);
     // A fine clip rect trims glyphs on the CPU (with their texture coordinates) instead of starting a new command.
     const Rect clip = fineClip ? fineClip->Intersect(m_cmds.Back().clipRect) : m_cmds.Back().clipRect;
 
@@ -710,7 +710,7 @@ uint32_t DrawList::ArcSegments(float radius, float sweep) const {
     const float tol = CurveTolerance();
     // Largest step whose chord stays within `tol` of the arc.
     const float step = radius > tol ? 2.0f * std::acos(1.0f - tol / radius) : kPi * 0.5f;
-    const float n = std::ceil(std::fabs(sweep) / step);
+    const float n = Ceil(std::fabs(sweep) / step);
     return uint32_t(Clamp(n, 1.0f, float(kMaxCurveSegments)));
 }
 
@@ -719,12 +719,37 @@ void DrawList::PathArcTo(Vec2 center, float radius, float angleMin, float angleM
         m_path.PushBack(center);
         return;
     }
+    // An arc drawn before (same angles, radius and tolerance): its points' directions are kept.
+    const float tolerance = CurveTolerance();
+    const uint32_t requested = segments;
+    for (uint32_t slot = 0; slot < kArcSlots; ++slot) {
+        const ArcKey& key = m_arcKeys[slot];
+        if (key.segments != 0 && key.requested == requested && key.angleMin == angleMin && key.angleMax == angleMax &&
+            key.radius == radius && key.tolerance == tolerance) {
+            const Vec2* direction = m_arcDirections.Data() + slot * (kArcMaxSegments + 1);
+            Vec2* out = m_path.Append(key.segments + 1);
+            for (uint32_t i = 0; i <= key.segments; ++i) {
+                out[i] = {center.x + direction[i].x * radius, center.y + direction[i].y * radius};
+            }
+            return;
+        }
+    }
     if (segments == 0) segments = ArcSegments(radius, angleMax - angleMin);
+    Vec2* direction = nullptr;
+    if (segments <= kArcMaxSegments) {
+        if (m_arcDirections.Empty()) m_arcDirections.Resize(kArcSlots * (kArcMaxSegments + 1));
+        const uint32_t slot = m_arcNext;
+        m_arcNext = (m_arcNext + 1) % kArcSlots;
+        m_arcKeys[slot] = {angleMin, angleMax, radius, tolerance, requested, segments};
+        direction = m_arcDirections.Data() + slot * (kArcMaxSegments + 1);
+    }
     Vec2* out = m_path.Append(segments + 1);
     const float step = (angleMax - angleMin) / float(segments);
     for (uint32_t i = 0; i <= segments; ++i) {
         const float a = angleMin + step * float(i);
-        out[i] = {center.x + std::cos(a) * radius, center.y + std::sin(a) * radius};
+        const Vec2 d(std::cos(a), std::sin(a));
+        if (direction) direction[i] = d;
+        out[i] = {center.x + d.x * radius, center.y + d.y * radius};
     }
 }
 
@@ -735,7 +760,7 @@ void DrawList::PathBezierCubicTo(Vec2 p1, Vec2 p2, Vec2 p3, uint32_t segments) {
         // Wang's formula: the uniform segment count that keeps the flattening error within tolerance.
         const float m = std::fmax(Length(p0 - p1 * 2.0f + p2), Length(p1 - p2 * 2.0f + p3));
         const float tol = CurveTolerance();
-        segments = uint32_t(Clamp(std::ceil(std::sqrt(0.75f * m / tol)), 1.0f, float(kMaxCurveSegments)));
+        segments = uint32_t(Clamp(Ceil(std::sqrt(0.75f * m / tol)), 1.0f, float(kMaxCurveSegments)));
     }
     Vec2* out = m_path.Append(segments);
     const float inv = 1.0f / float(segments);
@@ -751,7 +776,7 @@ void DrawList::PathBezierQuadraticTo(Vec2 p1, Vec2 p2, uint32_t segments) {
     if (segments == 0) {
         const float m = Length(p0 - p1 * 2.0f + p2);
         const float tol = CurveTolerance();
-        segments = uint32_t(Clamp(std::ceil(std::sqrt(0.25f * m / tol)), 1.0f, float(kMaxCurveSegments)));
+        segments = uint32_t(Clamp(Ceil(std::sqrt(0.25f * m / tol)), 1.0f, float(kMaxCurveSegments)));
     }
     Vec2* out = m_path.Append(segments);
     const float inv = 1.0f / float(segments);

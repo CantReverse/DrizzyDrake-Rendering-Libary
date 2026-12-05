@@ -330,7 +330,7 @@ bool InputTextImpl(UiState& g, std::string_view label, std::string_view hint, ch
         }
         s.blinkTime += g.input.deltaTime;
         if (std::fmod(s.blinkTime, 1.2f) < 0.8f) {
-            const float cx = std::floor(originX + caretX);
+            const float cx = Floor(originX + caretX);
             clippedRect(Rect(cx, textY, cx + 1.0f, textY + lineH), StyleColor(g, UiColor::Text));
         }
         g.output.textInputPos = {originX + caretX, textY + lineH};
@@ -437,7 +437,7 @@ bool InputTextMultilineImpl(UiState& g, std::string_view label, char* buffer, si
     const float viewH = inner.Height();
 
     auto mouseToByte = [&](Vec2 mouse) {
-        const int line = std::max(0, int(std::floor((mouse.y - inner.min.y + s.scrollY) / lineH)));
+        const int line = std::max(0, int(Floor((mouse.y - inner.min.y + s.scrollY) / lineH)));
         const int clampedLine = std::min(line, LineCountOf(s.text) - 1);
         const int ls = LineStartByIndex(s.text, clampedLine);
         const int le = LineEndOf(s.text, ls);
@@ -619,7 +619,7 @@ bool InputTextMultilineImpl(UiState& g, std::string_view label, char* buffer, si
         s.blinkTime += g.input.deltaTime;
         if (std::fmod(s.blinkTime, 1.2f) < 0.8f) {
             const int caretLine = LineIndexOf(s.text, s.cursor);
-            const float cx = std::floor(originX + ColumnX(*g.font, g.fontSize, s.text, LineStartOf(s.text, s.cursor), s.cursor));
+            const float cx = Floor(originX + ColumnX(*g.font, g.fontSize, s.text, LineStartOf(s.text, s.cursor), s.cursor));
             const float cy = originY + float(caretLine) * lineH;
             dl.AddRectFilled(Rect(cx, cy, cx + 1.0f, cy + lineH), StyleColor(g, UiColor::Text));
         }

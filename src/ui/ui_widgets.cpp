@@ -43,7 +43,7 @@ float RenderSegments(UiState& g, const Rect& r, float t, Color lit, Color unlit)
     const float rounding = std::min(g.style.grabRounding, each * 0.5f);
     for (int i = 0; i < count; ++i) {
         const float x = r.min.x + (each + gap) * float(i);
-        dl.AddRectFilled(Rect(std::floor(x), r.min.y, std::floor(x + each), r.max.y), i < litCount ? lit : unlit,
+        dl.AddRectFilled(Rect(Floor(x), r.min.y, Floor(x + each), r.max.y), i < litCount ? lit : unlit,
                          rounding);
     }
     return litCount > 0 ? litEnd : r.min.x;
@@ -82,8 +82,8 @@ bool SliderImpl(UiState& g, std::string_view label, float* valueF, int* valueI, 
     const SliderShape shape = g.style.sliderShape == SliderShape::BarSteps ? SliderShape::Bar : g.style.sliderShape;
     const bool steps = g.style.sliderShape == SliderShape::BarSteps;
     // A Bar slider is a thin bar with room under it for the value, which reads below the end of the fill.
-    const float barH = std::floor(g.fontSize * 0.5f) + 1.0f;
-    const float frameH = shape == SliderShape::Bar ? barH + std::floor(TextLineHeight(g) * 0.5f) : FrameHeight(g);
+    const float barH = Floor(g.fontSize * 0.5f) + 1.0f;
+    const float frameH = shape == SliderShape::Bar ? barH + Floor(TextLineHeight(g) * 0.5f) : FrameHeight(g);
     const LabeledFrame item = LayoutLabeledFrame(g, {width, frameH}, TextSize(g, text).x);
     const Rect frame = item.frame;
     ItemSize(g, item.total.Size(), item.textBaseOffset);
@@ -105,7 +105,7 @@ bool SliderImpl(UiState& g, std::string_view label, float* valueF, int* valueI, 
         valueW = std::max(valueW, TextSize(g, isInt ? FormatNumber(g, format, int(vmax))
                                                     : FormatNumber(g, format, double(vmax))).x);
         if (shape == SliderShape::Rail) {
-            knobR = std::floor(frame.Height() * 0.3f);
+            knobR = Floor(frame.Height() * 0.3f);
             rail.max.x = frame.max.x - valueW - g.style.itemInnerSpacing.x;
         } else {
             rail = Rect(frame.min.x + 3.0f, frame.min.y + 3.0f, frame.max.x - valueW - g.style.framePadding.x * 2.0f,
@@ -151,13 +151,13 @@ bool SliderImpl(UiState& g, std::string_view label, float* valueF, int* valueI, 
     Rect stepRects[2];
     float stepHover[2] = {};
     if (steps) {
-        const float s = std::max(5.0f, std::floor(g.fontSize * 0.42f)), gap = std::max(3.0f, std::floor(g.fontSize * 0.3f));
-        const float cy = std::floor(rail.min.y + (rail.Height() - s) * 0.5f);
+        const float s = std::max(5.0f, Floor(g.fontSize * 0.42f)), gap = std::max(3.0f, Floor(g.fontSize * 0.3f));
+        const float cy = Floor(rail.min.y + (rail.Height() - s) * 0.5f);
         stepRects[0] = Rect(rail.min.x - gap - s, cy, rail.min.x - gap, cy + s);
         stepRects[1] = Rect(rail.max.x + gap, cy, rail.max.x + gap + s, cy + s);
         for (int i = 0; i < 2; ++i) {
             const uint32_t salt = i ? 0x2B535450u : 0x2D535450u;
-            const ID stepId = HashData(&salt, sizeof(salt), id);
+            const ID stepId = HashU32(salt, id);
             bool stepHovered, stepHeld;
             if (ButtonBehavior(g, stepRects[i].Expanded(2.0f), stepId, &stepHovered, &stepHeld, kButtonPressOnClick)) {
                 const float step = isInt ? 1.0f : range / 100.0f;
@@ -188,8 +188,8 @@ bool SliderImpl(UiState& g, std::string_view label, float* valueF, int* valueI, 
     const Color track = LerpColor(StyleColor(g, UiColor::FrameBg), StyleColor(g, UiColor::FrameBgActive), hover);
     switch (shape) {
     case SliderShape::Rail: {
-        const float railH = std::max(4.0f, std::floor(frame.Height() * 0.18f));
-        const float cy = std::floor(frame.Center().y);
+        const float railH = std::max(4.0f, Floor(frame.Height() * 0.18f));
+        const float cy = Floor(frame.Center().y);
         const Rect railRect(rail.min.x, cy - railH * 0.5f, rail.max.x, cy + railH * 0.5f);
         dl.AddRectFilled(railRect, track, railH * 0.5f);
         if (gx > railRect.min.x) {
@@ -224,18 +224,18 @@ bool SliderImpl(UiState& g, std::string_view label, float* valueF, int* valueI, 
         if (gx > rail.min.x + 1.0f) RenderBox(g, Rect(rail.min.x + 1.0f, rail.min.y + 1.0f, gx, rail.max.y - 1.0f), grab, false);
         // The value in UiStyle::boldFont when there is one.
         const Font& valueFont = g.style.boldFont ? *g.style.boldFont : *g.font;
-        const Vec2 size(std::ceil(valueFont.MeasureText(valueText, g.fontSize).x), TextLineHeight(g));
-        const float x = Clamp(std::floor(gx - size.x * 0.5f), frame.min.x, std::max(frame.min.x, frame.max.x - size.x));
+        const Vec2 size(Ceil(valueFont.MeasureText(valueText, g.fontSize).x), TextLineHeight(g));
+        const float x = Clamp(Floor(gx - size.x * 0.5f), frame.min.x, std::max(frame.min.x, frame.max.x - size.x));
         TextStyle style;
         style.color = StyleColor(g, UiColor::Text);
         style.outlineWidth = 1.0f;
         style.outlineColor = StyleColor(g, UiColor::Border);
-        dl.AddText(valueFont, g.fontSize, {x, std::floor(rail.max.y - size.y * 0.5f)}, valueText, style);
+        dl.AddText(valueFont, g.fontSize, {x, Floor(rail.max.y - size.y * 0.5f)}, valueText, style);
         for (int i = 0; i < 2 && steps; ++i) {
             // One-pixel strokes: a minus, and a plus with its upright through the middle.
             const Rect& r = stepRects[i];
             const Color c = LerpColor(StyleColor(g, UiColor::TextDisabled), StyleColor(g, UiColor::Text), stepHover[i]);
-            const float my = std::floor(r.Center().y), mx = std::floor(r.Center().x);
+            const float my = Floor(r.Center().y), mx = Floor(r.Center().x);
             dl.AddRectFilled(Rect(r.min.x, my, r.max.x, my + 1.0f), c);
             if (i) dl.AddRectFilled(Rect(mx, r.min.y, mx + 1.0f, r.max.y), c);
         }
@@ -454,7 +454,7 @@ void BeginTabContent(Ui& ui, UiState& g, TabBarState& bar, bool outgoing) {
         alpha = Clamp((p - kTabInStart) / 0.45f, 0.0f, 1.0f);
         offset = height * 0.3f * (1.0f - rise);
     }
-    w->cursorPos.y += std::floor(offset);
+    w->cursorPos.y += Floor(offset);
     ui.PushStyleVar(UiStyleVar::Alpha, g.style.alpha * alpha);
     bar.fadePushed = true;
     bar.savedClip = w->clipRect;
@@ -563,7 +563,7 @@ void Ui::SeparatorText(std::string_view label) {
     const Rect bb(pos, {pos.x + width, pos.y + TextLineHeight(g)});
     ItemSize(g, bb.Size());
     if (!ItemAdd(g, bb, 0)) return;
-    const float y = std::floor(bb.Center().y);
+    const float y = Floor(bb.Center().y);
     const Color lineColor = StyleColor(g, UiColor::Separator);
     const float pad = g.style.itemSpacing.x;
     w->dl->AddRectFilled(Rect(pos.x, y, pos.x + pad, y + 1.0f), lineColor);
@@ -633,9 +633,9 @@ bool Ui::Checkbox(std::string_view label, bool* value) {
     if (g.style.checkShape == CheckShape::Small) {
         // A small shaded box centered on a line of text, the label after it: rows are as tall as a line of text.
         const float lineH = TextLineHeight(g);
-        const float box = std::max(6.0f, std::floor(g.fontSize * 0.67f));
+        const float box = std::max(6.0f, Floor(g.fontSize * 0.67f));
         const Vec2 pos = w->cursorPos;
-        const Rect check = Rect::FromPosSize({pos.x, pos.y + std::floor((lineH - box) * 0.5f)}, {box, box});
+        const Rect check = Rect::FromPosSize({pos.x, pos.y + Floor((lineH - box) * 0.5f)}, {box, box});
         const float labelW = TextSize(g, text).x;
         const Rect total(pos, {check.max.x + (labelW > 0.0f ? g.style.itemInnerSpacing.x + labelW : 0.0f), pos.y + lineH});
         ItemSize(g, total.Size());
@@ -677,14 +677,14 @@ bool Ui::Checkbox(std::string_view label, bool* value) {
         RenderCheckBox(g, check, hover, ItemAnim(g, id, kAnimHeld, held, g.style.hoverTime * 0.5f), false);
     }
     if (on > 0.0f) {
-        const float pad = std::max(1.0f, std::floor(box / 5.0f));
+        const float pad = std::max(1.0f, Floor(box / 5.0f));
         if (shape == CheckShape::Fill) {
             RenderGlow(g, check, rounding, on * (0.7f + 0.3f * hover));
             RenderFrame(g, check, ScaleAlpha(LerpColor(StyleColor(g, UiColor::CheckMark), StyleColor(g, UiColor::SliderGrabActive), hover), on),
                         false, rounding);
             RenderCheckMark(g, check.min + Vec2(pad, pad), StyleColor(g, UiColor::AccentText, on), box - pad * 2.0f);
         } else if (shape == CheckShape::Square) {
-            const float inset = std::max(3.0f, std::floor(box * 0.25f));
+            const float inset = std::max(3.0f, Floor(box * 0.25f));
             Rect dot = check.Expanded(-inset);
             if (on < 1.0f) dot = Rect::FromCenter(dot.Center(), dot.Size() * (0.5f * (0.4f + 0.6f * EaseOut(on))));
             RenderGlow(g, dot, std::max(rounding - inset * 0.5f, 0.0f), 0.9f * on);
@@ -706,9 +706,9 @@ bool Ui::RadioButton(std::string_view label, bool active) {
     if (g.style.checkShape == CheckShape::Small) {
         // Like the small checkbox: a small dot on the text line, outlined, filled with the accent color when active.
         const float lineH = TextLineHeight(g);
-        const float box = std::max(6.0f, std::floor(g.fontSize * 0.67f));
+        const float box = std::max(6.0f, Floor(g.fontSize * 0.67f));
         const Vec2 pos = w->cursorPos;
-        const Rect check = Rect::FromPosSize({pos.x, pos.y + std::floor((lineH - box) * 0.5f)}, {box, box});
+        const Rect check = Rect::FromPosSize({pos.x, pos.y + Floor((lineH - box) * 0.5f)}, {box, box});
         const float labelW = TextSize(g, text).x;
         const Rect total(pos, {check.max.x + (labelW > 0.0f ? g.style.itemInnerSpacing.x + labelW : 0.0f), pos.y + lineH});
         ItemSize(g, total.Size());
@@ -751,8 +751,8 @@ bool Ui::RadioButton(std::string_view label, bool active) {
                                ScaleAlpha(LerpColor(StyleColor(g, UiColor::CheckMark), StyleColor(g, UiColor::SliderGrabActive), hover), on));
             dl.AddCircleFilled(center, std::max(radius * 0.38f, 2.0f) * grow, StyleColor(g, UiColor::AccentText, on));
         } else {
-            const float pad = shape == CheckShape::Square ? std::max(3.0f, std::floor(box * 0.25f))
-                                                          : std::max(1.0f, std::floor(box / 6.0f));
+            const float pad = shape == CheckShape::Square ? std::max(3.0f, Floor(box * 0.25f))
+                                                          : std::max(1.0f, Floor(box / 6.0f));
             RenderGlow(g, Rect::FromCenter(center, {radius - pad, radius - pad}), radius - pad, 0.9f * on);
             dl.AddCircleFilled(center, (radius - pad) * grow, StyleColor(g, UiColor::CheckMark, on));
         }
@@ -870,8 +870,8 @@ bool Ui::BeginCombo(std::string_view label, std::string_view preview, int maxVis
     if (flush) {
         // A small arrow inside the field's right edge, dim until the field is hovered or open; the preview text sits on
         // the field's vertical center.
-        const float size = std::max(5.0f, std::floor(g.fontSize * 0.45f));
-        const Vec2 center(std::floor(frame.max.x - g.style.framePadding.x - size * 0.5f) + 0.5f, std::floor(frame.Center().y) + 0.5f);
+        const float size = std::max(5.0f, Floor(g.fontSize * 0.45f));
+        const Vec2 center(Floor(frame.max.x - g.style.framePadding.x - size * 0.5f) + 0.5f, Floor(frame.Center().y) + 0.5f);
         RenderArrowTurned(g, center, size, 0.25f + 0.5f * EaseOut(opened),
                           LerpColor(StyleColor(g, UiColor::TextDisabled), StyleColor(g, UiColor::Text), std::max(hover, opened)));
         previewRect = Rect(frame.min.x + g.style.framePadding.x, frame.min.y,
@@ -996,7 +996,7 @@ bool Ui::Selectable(std::string_view label, bool selected, uint32_t flags, Vec2 
     TableState* table = (flags & SelectableFlags::SpanAllColumns) ? CurrentTable(g) : nullptr;
     if (table && table->column < 0) table = nullptr;
     // The highlight covers half the item spacing above and below so consecutive rows touch.
-    const float spacingAbove = std::floor(g.style.itemSpacing.y * 0.5f);
+    const float spacingAbove = Floor(g.style.itemSpacing.y * 0.5f);
     const Rect bb = table ? Rect(table->x0, table->rowTop, table->x1,
                                  table->rowTop + std::max(table->rowMinHeight, height + g.style.cellPadding.y * 2.0f))
                           : Rect(pos.x, pos.y - spacingAbove, pos.x + width,
@@ -1049,7 +1049,7 @@ bool Ui::BeginListBox(std::string_view label, Vec2 size) {
     if (w->skipItems) return false;
     const std::string_view text = VisibleText(label);
     const Vec2 frameSize = CalcItemSize(g, size, ui_detail::CalcItemWidth(g),
-                                        std::floor(TextLineHeight(g) * 7.25f + g.style.framePadding.y * 2.0f));
+                                        Floor(TextLineHeight(g) * 7.25f + g.style.framePadding.y * 2.0f));
     // The label sits to the right of the box, aligned with its first row.
     RenderText(g, {w->cursorPos.x + frameSize.x + g.style.itemInnerSpacing.x, w->cursorPos.y + g.style.framePadding.y},
                text, StyleColor(g, UiColor::Text));
@@ -1081,9 +1081,9 @@ bool Ui::MenuItem(std::string_view label, std::string_view shortcut, bool select
     // Natural width drives a menu popup's auto-fit; the row then stretches to the window width for drawing and clicks.
     const float naturalW = TextSize(g, text).x + checkW + shortcutW + g.style.framePadding.x * 2.0f;
     ItemSize(g, {naturalW, lineH});
-    const Rect bb(pos.x, pos.y - std::floor(g.style.itemSpacing.y * 0.5f),
+    const Rect bb(pos.x, pos.y - Floor(g.style.itemSpacing.y * 0.5f),
                   std::max(w->contentRegionMax.x, pos.x + naturalW), pos.y + lineH + g.style.itemSpacing.y -
-                      std::floor(g.style.itemSpacing.y * 0.5f));
+                      Floor(g.style.itemSpacing.y * 0.5f));
     if (!ItemAdd(g, bb, id)) return false;
     if (!enabled) BeginDisabled();
     bool hovered, held;
@@ -1173,14 +1173,14 @@ bool Ui::BeginTabBar(std::string_view strId, uint32_t flags, Vec2 tabSize) {
     bar.vertical = (flags & TabBarFlags::Vertical) != 0;
     if (bar.vertical) {
         // A column of cells from the cursor down; the selected tab's content is laid out to its right, from the top.
-        bar.tabSize = {tabSize.x > 0.0f ? tabSize.x : std::floor(g.fontSize * 6.0f),
+        bar.tabSize = {tabSize.x > 0.0f ? tabSize.x : Floor(g.fontSize * 6.0f),
                        tabSize.y > 0.0f ? tabSize.y : FrameHeight(g) * 2.0f};
         bar.startX = w->cursorPos.x;
         bar.rowY = bar.nextY = w->cursorPos.y;
         bar.selectedCell = Rect();
         bar.savedIndent = w->indent;
         w->indent = w->cursorPos.x - w->contentStartX + bar.tabSize.x + g.style.windowPadding.x;
-        w->cursorPos.x = std::floor(w->contentStartX + w->indent);
+        w->cursorPos.x = Floor(w->contentStartX + w->indent);
         bar.contentPos = w->cursorPos;
         bar.contentBottom = std::max(w->contentRegionMax.y, bar.contentPos.y);
         bar.contentEndY = bar.contentPos.y;
@@ -1247,7 +1247,7 @@ void Ui::EndTabBar() {
         }
         // Back to the window's indent, below both the column and the selected tab's content.
         w->indent = bar->savedIndent;
-        w->cursorPos.x = std::floor(w->contentStartX + w->indent);
+        w->cursorPos.x = Floor(w->contentStartX + w->indent);
         w->cursorPos.y = std::max({w->cursorPos.y, bar->contentEndY, bottom + g.style.itemSpacing.y});
         w->cursorMaxPos = MaxV(w->cursorMaxPos, Vec2(x1, bottom));
         g.tabBarStack.pop_back();
@@ -1256,7 +1256,7 @@ void Ui::EndTabBar() {
     }
     if (bar->contentEndY > g.current->cursorPos.y) {
         // During a switch the contents submitted last may not be the tallest: continue below the tallest.
-        g.current->cursorPos = {std::floor(g.current->contentStartX + g.current->indent), bar->contentEndY};
+        g.current->cursorPos = {Floor(g.current->contentStartX + g.current->indent), bar->contentEndY};
     }
     bar->naturalWidthPrev = bar->naturalWidth;
     bar->usedWidthPrev = std::max(0.0f, bar->nextX - bar->startX - 2.0f);
@@ -1310,7 +1310,7 @@ bool Ui::BeginTabItem(std::string_view label) {
     bar.naturalWidth += naturalW + 2.0f;
     const float available = bar.maxX - bar.startX;
     const float fit = bar.naturalWidthPrev > available ? available / bar.naturalWidthPrev : 1.0f;
-    const float tabW = std::max(std::floor(naturalW * fit), g.style.framePadding.x * 2.0f + 4.0f);
+    const float tabW = std::max(Floor(naturalW * fit), g.style.framePadding.x * 2.0f + 4.0f);
     const Rect bb(bar.nextX, bar.rowY, bar.nextX + tabW, bar.rowY + bar.rowHeight);
     bar.nextX += tabW + 2.0f;
     if (bar.selected == 0) bar.selected = id;
@@ -1342,8 +1342,8 @@ bool Ui::BeginTabItem(std::string_view label) {
             }
             bar.indicatorX0 = x0;
             bar.indicatorX1 = x1;
-            x0 = std::floor(x0);
-            x1 = std::floor(x1);
+            x0 = Floor(x0);
+            x1 = Floor(x1);
         }
         switch (g.style.tabShape) {
         case TabShape::Underline: {

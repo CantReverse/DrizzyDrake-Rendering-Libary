@@ -10,19 +10,22 @@ namespace detail {
 DZ_NOINLINE LineInfo NextLine(const Font& font, const char* s, const char* end, float size, float wrapWidth,
                               bool needWidth) {
     if (wrapWidth <= 0.0f) {
-        const char* nl = static_cast<const char*>(std::memchr(s, '\n', size_t(end - s)));
-        LineInfo line = {nl ? nl : end, nl ? nl + 1 : end, 0.0f, nl != nullptr};
         if (needWidth) {
+            // Measuring reads every character anyway: the line's end is found on the way. (A newline byte is never
+            // part of a longer UTF-8 sequence, so stopping at one is stopping between characters.)
             float pen = 0.0f;
             uint32_t prev = 0;
-            for (const char* p = s; p < line.end;) {
-                const uint32_t c = DecodeUtf8(p, line.end);
+            const char* p = s;
+            while (p < end && *p != '\n') {
+                const uint32_t c = DecodeUtf8(p, end);
                 pen += AdvanceEm(font, prev, c);
                 prev = c;
             }
-            line.width = pen * size;
+            const bool newline = p < end;
+            return {p, newline ? p + 1 : end, pen * size, newline};
         }
-        return line;
+        const char* nl = FindByte(s, end, '\n');
+        return {nl ? nl : end, nl ? nl + 1 : end, 0.0f, nl != nullptr};
     }
 
     float pen = 0.0f;             // pen position in pixels, including trailing spaces

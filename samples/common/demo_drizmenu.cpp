@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <string_view>
+#include <type_traits>
 
 using namespace drizzy;
 
@@ -25,7 +27,7 @@ float g_scale = 1.0f;
 float g_fontSize = kFontSize;  // this frame's font size: the chosen font, at the menu's scale
 const Font* g_regularFont = nullptr;  // this frame's regular (not bold) font
 float FontSize() { return g_fontSize; }
-float Px(float v) { return std::floor(v * g_scale); }
+float Px(float v) { return Floor(v * g_scale); }
 
 // `c` mixed toward white by `t` (hover and active shades of the menu color).
 Color Lighten(Color c, float t) {
@@ -68,9 +70,12 @@ const char* const kMenuKeyNames[] = {"Insert", "Home", "End", "Delete"};
 const Key kMenuKeys[] = {Key::Insert, Key::Home, Key::End, Key::Delete};
 
 // Lengths are in 1080p pixels (scaled with the menu); percentages are ints so the sliders show whole numbers.
-struct MenuSkin {
+// SkinValues is everything but the background effect's own state: plain values, so the style built from them can be
+// kept and checked against them with one memcmp (SkinStyle).
+struct SkinValues {
     Color colors[size_t(UiColor::Count)];  // the theme, before the accent and the panel opacity go over it
     Color accent;
+    Color highlight;  // the labels of options that stand out
     int font = -1;        // index into Gallery().fonts; -1: Verdana (when the system has it)
     int fontScale = 100;  // percent
     int rounding = 0;
@@ -90,6 +95,10 @@ struct MenuSkin {
     int effectOpacity = 100, effectSpeed = 100, effectDensity = 100;  // percent
     int panelOpacity = 100;                                           // percent
     int tabColumnOpacity = 100;                                       // percent
+};
+static_assert(std::is_trivially_copyable_v<SkinValues>, "SkinStyle compares and copies it as bytes");
+
+struct MenuSkin : SkinValues {
     Backdrop backdrop;
 
     MenuSkin() { ResetColors(); }
@@ -102,12 +111,11 @@ struct MenuSkin {
         accent = theme.colors[size_t(UiColor::CheckMark)];
         highlight = Lighten(accent, 0.3f);
     }
-    Color highlight;  // the labels of options that stand out
 };
 
 // The colors the Customize tab offers, besides the accent (every checked, filled and selected widget).
 struct ColorSlot {
-    const char* name;
+    std::string_view name;
     UiColor color;
 };
 const ColorSlot kColorSlots[] = {
@@ -173,6 +181,38 @@ void ApplySkin(UiStyle& style, const MenuSkin& k) {
     }
 }
 
+// ApplySkin, kept: the style is only put together again when the skin, the menu's scale or the part of the Ui's own
+// style it keeps (the font and the opacities) has changed since the last frame. Otherwise it is one copy.
+void SkinStyle(UiStyle& style, const MenuSkin& k) {
+    struct Kept {
+        bool valid = false;
+        SkinValues skin;
+        float scale = 0.0f;
+        const Font* font = nullptr;
+        const Font* boldFont = nullptr;
+        float fontSize = 0.0f, alpha = 0.0f, disabledAlpha = 0.0f;
+        UiStyle style;
+    };
+    static Kept kept;
+    const SkinValues& values = k;
+    if (kept.valid && kept.scale == g_scale && kept.font == style.font && kept.boldFont == style.boldFont &&
+        kept.fontSize == style.fontSize && kept.alpha == style.alpha && kept.disabledAlpha == style.disabledAlpha &&
+        std::memcmp(&kept.skin, &values, sizeof(SkinValues)) == 0) {
+        style = kept.style;
+        return;
+    }
+    kept.font = style.font;
+    kept.boldFont = style.boldFont;
+    kept.fontSize = style.fontSize;
+    kept.alpha = style.alpha;
+    kept.disabledAlpha = style.disabledAlpha;
+    kept.scale = g_scale;
+    std::memcpy(&kept.skin, &values, sizeof(SkinValues));
+    ApplySkin(style, k);
+    kept.style = style;
+    kept.valid = true;
+}
+
 // The skin's font: its index in Gallery().fonts, or -1 (no font list, or no Verdana in it).
 int SkinFontIndex(const MenuSkin& k) {
     const std::vector<DemoFont>& list = Gallery().fonts;
@@ -205,7 +245,7 @@ MenuFonts SkinFonts(const MenuSkin& k, const Font* fallback) {
         pixelsPerEm = d.pixelsPerEm;
     }
     f.size *= g_scale * float(k.fontScale) / 100.0f;
-    if (pixelsPerEm > 0.0f) f.size = pixelsPerEm * std::max(1.0f, std::floor(f.size / pixelsPerEm + 0.25f));
+    if (pixelsPerEm > 0.0f) f.size = pixelsPerEm * std::max(1.0f, Floor(f.size / pixelsPerEm + 0.25f));
     if (!f.bold) f.bold = f.regular;
     return f;
 }
@@ -280,11 +320,11 @@ MenuState& State() {
 }
 
 // A checkbox with a color swatch at the right edge of the row.
-void CheckColor(Ui& ui, const char* label, bool* value, Color* color) {
+void CheckColor(Ui& ui, std::string_view label, bool* value, Color* color) {
     const float right = ui.GetCursorScreenPos().x + ui.GetContentRegionAvail().x;
     ui.Checkbox(label, value);
     ui.SameLine();
-    ui.SetCursorScreenPos({right - std::floor(FontSize() * 1.4f), ui.GetCursorScreenPos().y});
+    ui.SetCursorScreenPos({right - Floor(FontSize() * 1.4f), ui.GetCursorScreenPos().y});
     ui.PushID(label);
     ui.ColorEdit4("##color", color, ColorEditFlags::NoInputs | ColorEditFlags::NoLabel);
     ui.PopID();
@@ -312,19 +352,26 @@ bool HotkeyPressed(Ui& ui, int key) {
 // A checkbox with its hotkey's tag at the right edge of the row, like "[V]" ("[-]" with none). Click the tag, then press
 // a key (or the right or middle mouse button) to bind it; Escape clears it. `highlight` draws the label in the
 // highlight color, for options that stand out.
-void CheckKey(Ui& ui, const char* label, bool* value, int* key, bool highlight = false) {
+void CheckKey(Ui& ui, std::string_view label, bool* value, int* key, bool highlight = false) {
     const float right = ui.GetCursorScreenPos().x + ui.GetContentRegionAvail().x;
     if (highlight) ui.PushStyleColor(UiColor::Text, State().skin.highlight);
     ui.Checkbox(label, value);
     if (highlight) ui.PopStyleColor();
     ui.SameLine();
-    char tag[16];
-    std::snprintf(tag, sizeof(tag), "[%s]", g_listening == key ? "..." : KeyName(*key));
-    const float size = std::floor(FontSize() * 0.8f);
-    const float rowH = std::floor(g_regularFont->LineHeight() * FontSize() + 0.5f);
-    const float tagH = std::floor(g_regularFont->LineHeight() * size + 0.5f);
-    const float width = std::ceil(g_regularFont->MeasureText(tag, size).x);
-    const Vec2 pos(right - width, ui.GetCursorScreenPos().y + std::floor((rowH - tagH) * 0.5f));
+    // "[" + the key's name + "]", put together by hand: a printf call per row per frame costs more than the row.
+    char tagText[16];
+    size_t tagLength = 0;
+    tagText[tagLength++] = '[';
+    for (const char* name = g_listening == key ? "..." : KeyName(*key); *name && tagLength < sizeof(tagText) - 1;) {
+        tagText[tagLength++] = *name++;
+    }
+    tagText[tagLength++] = ']';
+    const std::string_view tag(tagText, tagLength);
+    const float size = Floor(FontSize() * 0.8f);
+    const float rowH = Floor(g_regularFont->LineHeight() * FontSize() + 0.5f);
+    const float tagH = Floor(g_regularFont->LineHeight() * size + 0.5f);
+    const float width = Ceil(g_regularFont->MeasureText(tag, size).x);
+    const Vec2 pos(right - width, ui.GetCursorScreenPos().y + Floor((rowH - tagH) * 0.5f));
     ui.SetCursorScreenPos(pos);
     ui.PushID(label);
     if (ui.InvisibleButton("##key", {width, tagH})) g_listening = key;
@@ -364,11 +411,11 @@ void UpdateHotkeys(Ui& ui, MenuState& s, bool toggle) {
 }
 
 // A label on its own line with a color swatch at the right edge (no checkbox). True when the color was changed.
-bool LabelColor(Ui& ui, const char* label, Color* color) {
+bool LabelColor(Ui& ui, std::string_view label, Color* color) {
     const float right = ui.GetCursorScreenPos().x + ui.GetContentRegionAvail().x;
     ui.Text(label);
     ui.SameLine();
-    ui.SetCursorScreenPos({right - std::floor(FontSize() * 1.4f), ui.GetCursorScreenPos().y});
+    ui.SetCursorScreenPos({right - Floor(FontSize() * 1.4f), ui.GetCursorScreenPos().y});
     ui.PushID(label);
     const bool changed = ui.ColorEdit4("##color", color, ColorEditFlags::NoInputs | ColorEditFlags::NoLabel);
     ui.PopID();
@@ -385,16 +432,16 @@ Columns ContentColumns(Ui& ui) {
     const float margin = Px(14.0f), gap = Px(14.0f);
     Columns c;
     c.gap = gap;
-    c.width = std::floor((avail.x - margin - gap) * 0.5f);
+    c.width = Floor((avail.x - margin - gap) * 0.5f);
     c.left = start.x;
     c.right = start.x + c.width + gap;
     c.top = start.y + margin;
-    c.height = std::floor(avail.y - margin * 2.0f);
+    c.height = Floor(avail.y - margin * 2.0f);
     return c;
 }
 
 // A group box at a position in the window, its title in the bold font.
-bool Box(Ui& ui, const char* title, float x, float y, float w, float h, const Font* bold) {
+bool Box(Ui& ui, std::string_view title, float x, float y, float w, float h, const Font* bold) {
     ui.SetCursorPos({x, y});
     ui.PushFont(bold, FontSize());
     const bool open = ui.BeginGroupBox(title, {w, h});
@@ -419,27 +466,42 @@ void IconWorld(DrawList& dl, Vec2 c, Color col) {
     dl.AddLine({c.x - 11.0f * k, c.y + 6.5f * k}, {c.x + 11.0f * k, c.y + 6.5f * k}, col, 1.5f * k);
 }
 
+// Unit vectors for the icons' rays and dots. Their angles never change, so the cosines and sines are worked out once
+// rather than forty times a frame.
+struct IconDirections {
+    Vec2 sun[8], gear[8], paint[4];
+    IconDirections() {
+        for (int i = 0; i < 8; ++i) {
+            const float a = kPi * 0.25f * float(i);
+            sun[i] = Vec2(std::cos(a), std::sin(a));
+            const float b = kPi * 0.25f * float(i) + kPi * 0.125f;
+            gear[i] = Vec2(std::cos(b), std::sin(b));
+        }
+        for (int i = 0; i < 4; ++i) {
+            const float a = kPi * (1.0f + 0.3f * float(i));
+            paint[i] = Vec2(std::cos(a), std::sin(a));
+        }
+    }
+};
+const IconDirections& Directions() {
+    static const IconDirections directions;
+    return directions;
+}
+
 void IconVisuals(DrawList& dl, Vec2 c, Color col) {
     // A half-lit sun: the left half filled, rays all around.
     const float k = g_scale;
     dl.AddCircle(c, 9.5f * k, col, 2.0f * k);
     dl.PathArcTo(c, 9.5f * k, kPi * 0.5f, kPi * 1.5f);
     dl.PathFillConvex(col);
-    for (int i = 0; i < 8; ++i) {
-        const float a = kPi * 0.25f * float(i);
-        const Vec2 d(std::cos(a), std::sin(a));
-        dl.AddLine(c + d * (13.0f * k), c + d * (17.0f * k), col, 2.0f * k);
-    }
+    for (const Vec2 d : Directions().sun) dl.AddLine(c + d * (13.0f * k), c + d * (17.0f * k), col, 2.0f * k);
 }
 
 void IconAppearance(DrawList& dl, Vec2 c, Color col) {
     // A paint palette: a ring with four paint dots.
     const float k = g_scale;
     dl.AddCircle(c, 13.0f * k, col, 2.0f * k);
-    for (int i = 0; i < 4; ++i) {
-        const float a = kPi * (1.0f + 0.3f * float(i));
-        dl.AddCircleFilled(c + Vec2(std::cos(a), std::sin(a)) * (7.5f * k), 2.6f * k, col);
-    }
+    for (const Vec2 d : Directions().paint) dl.AddCircleFilled(c + d * (7.5f * k), 2.6f * k, col);
     dl.AddCircleFilled(c + Vec2(5.0f, 5.0f) * k, 3.2f * k, col);
 }
 
@@ -447,11 +509,7 @@ void IconMisc(DrawList& dl, Vec2 c, Color col) {
     // A gear.
     const float k = g_scale;
     dl.AddCircle(c, 8.5f * k, col, 3.5f * k);
-    for (int i = 0; i < 8; ++i) {
-        const float a = kPi * 0.25f * float(i) + kPi * 0.125f;
-        const Vec2 d(std::cos(a), std::sin(a));
-        dl.AddLine(c + d * (9.0f * k), c + d * (13.5f * k), col, 4.0f * k);
-    }
+    for (const Vec2 d : Directions().gear) dl.AddLine(c + d * (9.0f * k), c + d * (13.5f * k), col, 4.0f * k);
 }
 
 void IconCustomize(DrawList& dl, Vec2 c, Color col) {
@@ -536,7 +594,7 @@ void VisualsTab(Ui& ui, MenuState& s, const Font* bold) {
     static const char* const kHighlight[] = {"Solid", "Outline", "Glow", "Flat"};
     static const char* const kPost[] = {"Default", "Minimal", "Off"};
     static const char* const kLighting[] = {"Default", "Night mode", "Full bright"};
-    const float overlayH = std::floor(c.height * 0.6f);
+    const float overlayH = Floor(c.height * 0.6f);
     if (Box(ui, "Debug overlay", c.left, c.top, c.width, overlayH, bold)) {
         CheckColor(ui, "Colliders", &s.colliders, &s.colliderColor);
         CheckColor(ui, "Hitboxes", &s.hitboxes, &s.hitboxColor);
@@ -563,7 +621,7 @@ void VisualsTab(Ui& ui, MenuState& s, const Font* bold) {
         CheckColor(ui, "Interactables", &s.hlInteractables, &s.hlInteractColor);
     }
     ui.EndGroupBox();
-    const float hudH = std::floor(c.height * 0.42f);
+    const float hudH = Floor(c.height * 0.42f);
     if (Box(ui, "HUD", c.right, c.top, c.width, hudH, bold)) {
         ui.Checkbox("Crosshair", &s.crosshair);
         CheckColor(ui, "Waypoints", &s.waypoints, &s.waypointColor);
@@ -642,7 +700,7 @@ void MiscTab(Ui& ui, MenuState& s, const Font* bold) {
 void CustomizeTab(Ui& ui, MenuState& s, const Font* bold) {
     MenuSkin& k = s.skin;
     const Columns c = ContentColumns(ui);
-    const float colorsH = std::floor(c.height * 0.56f);
+    const float colorsH = Floor(c.height * 0.56f);
     if (Box(ui, "Colors", c.left, c.top, c.width, colorsH, bold)) {
         LabelColor(ui, "Accent", &k.accent);
         LabelColor(ui, "Highlighted options", &k.highlight);
@@ -652,7 +710,7 @@ void CustomizeTab(Ui& ui, MenuState& s, const Font* bold) {
         // The window stripe's three colors, left to right, on one row.
         const float right = ui.GetCursorScreenPos().x + ui.GetContentRegionAvail().x;
         ui.Text("Window stripe");
-        const float swatch = std::floor(FontSize() * 1.4f), gap = Px(4.0f);
+        const float swatch = Floor(FontSize() * 1.4f), gap = Px(4.0f);
         for (int i = 0; i < 3; ++i) {
             ui.SameLine();
             ui.SetCursorScreenPos({right - swatch * float(3 - i) - gap * float(2 - i), ui.GetCursorScreenPos().y});
@@ -667,7 +725,9 @@ void CustomizeTab(Ui& ui, MenuState& s, const Font* bold) {
     if (Box(ui, "Background", c.left, c.top + colorsH + c.gap, c.width, c.height - colorsH - c.gap, bold)) {
         ui.Checkbox("Carbon fiber", &k.carbon);
         static const char* effects[int(BackdropKind::Count)];
-        for (int i = 0; i < int(BackdropKind::Count); ++i) effects[i] = BackdropName(BackdropKind(i));
+        if (!effects[0]) {
+            for (int i = 0; i < int(BackdropKind::Count); ++i) effects[i] = BackdropName(BackdropKind(i));
+        }
         ui.Combo("Effect", &k.effect, effects, int(BackdropKind::Count));
         ui.BeginDisabled(k.effect == int(BackdropKind::None));
         LabelColor(ui, "Effect color", &k.effectColor);
@@ -680,7 +740,7 @@ void CustomizeTab(Ui& ui, MenuState& s, const Font* bold) {
     }
     ui.EndGroupBox();
 
-    const float styleH = std::floor(c.height * 0.5f);
+    const float styleH = Floor(c.height * 0.5f);
     if (Box(ui, "Style", c.right, c.top, c.width, styleH, bold)) {
         const std::vector<DemoFont>& fonts = Gallery().fonts;
         const int current = SkinFontIndex(k);
@@ -783,19 +843,76 @@ void InfoBar(Ui& ui, const MenuState& s, const MenuFonts& f) {
     static float fps = 0.0f;  // smoothed over about a third of a second
     const float dt = ui.Input().deltaTime;
     if (dt > 0.0f) fps = fps > 0.0f ? fps + (1.0f / dt - fps) * std::min(1.0f, dt * 3.0f) : 1.0f / dt;
-    char fpsText[16], msText[16], resolution[32], clock[32];
-    std::snprintf(fpsText, sizeof(fpsText), "%d", int(fps + 0.5f));
-    std::snprintf(msText, sizeof(msText), "%.1f", double(dt * 1000.0f));
+
+    // The bar's texts. Each is formatted again only when what it shows changes, and measured again only when its text
+    // or the font does: printing four numbers and asking the system for the time of day on every frame used to cost
+    // more than the rest of the bar.
+    struct BarText {
+        char text[32] = "";
+        int length = 0;
+        float width = -1.0f;  // at the font and size they were measured for; negative: not measured yet
+        void Set(int printed) {
+            length = std::clamp(printed, 0, int(sizeof(text)) - 1);
+            width = -1.0f;
+        }
+    };
+    enum { kDriz, kMenu, kFps, kFpsUnit, kMs, kMsUnit, kResolution, kClock, kTextCount };
+    static BarText texts[kTextCount] = {{"driz", 4}, {"menu", 4}, {}, {"FPS", 3}, {}, {"MS", 2}, {}, {}};
+    const Font& font = *f.bold;
+    const float size = f.size, small = Floor(f.size * 0.72f);
+    static const Font* measuredFont = nullptr;
+    static float measuredSize = 0.0f;
+    if (measuredFont != &font || measuredSize != size) {
+        measuredFont = &font;
+        measuredSize = size;
+        for (BarText& t : texts) t.width = -1.0f;
+    }
+    if (s.showFps) {
+        static int shown = -1;
+        const int value = int(fps + 0.5f);
+        if (value != shown) {
+            shown = value;
+            texts[kFps].Set(std::snprintf(texts[kFps].text, sizeof(texts[kFps].text), "%d", value));
+        }
+    }
+    if (s.showFrameTime) {
+        static float shown = -1.0f;
+        const float ms = dt * 1000.0f;
+        if (ms != shown) {
+            shown = ms;
+            texts[kMs].Set(std::snprintf(texts[kMs].text, sizeof(texts[kMs].text), "%.1f", double(ms)));
+        }
+    }
     const Vec2 display = ui.GetDisplaySize();
-    std::snprintf(resolution, sizeof(resolution), "%dx%d", int(display.x), int(display.y));
-    const std::time_t now = std::time(nullptr);
-    std::tm local = {};
-    localtime_s(&local, &now);
-    std::snprintf(clock, sizeof(clock), "%d:%02d:%02d %s", local.tm_hour % 12 ? local.tm_hour % 12 : 12, local.tm_min,
-                  local.tm_sec, local.tm_hour < 12 ? "AM" : "PM");
+    {
+        static Vec2 shown(-1.0f, -1.0f);
+        if (!(display == shown)) {
+            shown = display;
+            texts[kResolution].Set(std::snprintf(texts[kResolution].text, sizeof(texts[kResolution].text), "%dx%d",
+                                                 int(display.x), int(display.y)));
+        }
+    }
+    {
+        // The time of day, read twenty times a second (of the UI's own time) rather than on every frame.
+        static float sinceRead = 1.0f;
+        static std::time_t shown = -1;
+        sinceRead += dt;
+        if (sinceRead >= 0.05f) {
+            sinceRead = 0.0f;
+            const std::time_t now = std::time(nullptr);
+            if (now != shown) {
+                shown = now;
+                std::tm local = {};
+                localtime_s(&local, &now);
+                texts[kClock].Set(std::snprintf(texts[kClock].text, sizeof(texts[kClock].text), "%d:%02d:%02d %s",
+                                                local.tm_hour % 12 ? local.tm_hour % 12 : 12, local.tm_min, local.tm_sec,
+                                                local.tm_hour < 12 ? "AM" : "PM"));
+            }
+        }
+    }
 
     struct Piece {
-        const char* text;
+        BarText* text;
         Color color;
         bool small;  // a unit after a number
         float gap;   // before it
@@ -804,42 +921,58 @@ void InfoBar(Ui& ui, const MenuState& s, const MenuFonts& f) {
     const float gap = Px(11.0f), unitGap = Px(3.0f);
     Piece pieces[10];
     int count = 0;
-    pieces[count++] = {"driz", text, false, 0.0f};
-    pieces[count++] = {"menu", accent, false, 0.0f};
+    pieces[count++] = {&texts[kDriz], text, false, 0.0f};
+    pieces[count++] = {&texts[kMenu], accent, false, 0.0f};
     if (s.showFps) {
-        pieces[count++] = {fpsText, accent, false, gap};
-        pieces[count++] = {"FPS", dim, true, unitGap};
+        pieces[count++] = {&texts[kFps], accent, false, gap};
+        pieces[count++] = {&texts[kFpsUnit], dim, true, unitGap};
     }
     if (s.showFrameTime) {
-        pieces[count++] = {msText, accent, false, gap};
-        pieces[count++] = {"MS", dim, true, unitGap};
+        pieces[count++] = {&texts[kMs], accent, false, gap};
+        pieces[count++] = {&texts[kMsUnit], dim, true, unitGap};
     }
-    pieces[count++] = {resolution, text, false, gap};
-    pieces[count++] = {clock, text, false, gap};
+    pieces[count++] = {&texts[kResolution], text, false, gap};
+    pieces[count++] = {&texts[kClock], text, false, gap};
 
-    const Font& font = *f.bold;
-    const float size = f.size, small = std::floor(f.size * 0.72f);
     float width = 0.0f;
-    for (int i = 0; i < count; ++i) width += pieces[i].gap + std::ceil(font.MeasureText(pieces[i].text, pieces[i].small ? small : size).x);
-    const float padX = Px(8.0f), lineH = std::floor(font.LineHeight() * size + 0.5f), barH = lineH + Px(6.0f);
-    const float x1 = std::floor(display.x - Px(6.0f)), x0 = std::floor(x1 - width - padX * 2.0f), y0 = Px(6.0f);
+    for (int i = 0; i < count; ++i) {
+        BarText& t = *pieces[i].text;
+        if (t.width < 0.0f) {
+            t.width = Ceil(font.MeasureText(std::string_view(t.text, size_t(t.length)), pieces[i].small ? small : size).x);
+        }
+        width += pieces[i].gap + t.width;
+    }
+    const float padX = Px(8.0f), lineH = Floor(font.LineHeight() * size + 0.5f), barH = lineH + Px(6.0f);
+    const float x1 = Floor(display.x - Px(6.0f)), x0 = Floor(x1 - width - padX * 2.0f), y0 = Px(6.0f);
     DrawList& dl = ui.BackgroundDrawList();
     dl.AddRectFilled(Rect(x0, y0, x1, y0 + barH), Rgba(10, 10, 10, 190));
-    const float baseline = y0 + std::floor((barH - lineH) * 0.5f) + font.Ascent() * size;
+    const float baseline = y0 + Floor((barH - lineH) * 0.5f) + font.Ascent() * size;
     float x = x0 + padX;
     for (int i = 0; i < count; ++i) {
         const Piece& p = pieces[i];
         const float sz = p.small ? small : size;
         x += p.gap;
-        dl.AddText(font, sz, {std::floor(x), std::floor(baseline - font.Ascent() * sz)}, p.color, p.text);
-        x += std::ceil(font.MeasureText(p.text, sz).x);
+        dl.AddText(font, sz, {Floor(x), Floor(baseline - font.Ascent() * sz)}, p.color,
+                   std::string_view(p.text->text, size_t(p.text->length)));
+        x += p.text->width;
     }
 }
 
 Vec2 g_menuRest;            // where the menu sits when it is not opening or closing
 bool g_menuRestKnown = false;
 
+const char* const kTabNames[] = {"Player", "World", "Visuals", "Appearance", "Misc", "Customize", "Config"};
+constexpr int kTabNameCount = int(sizeof(kTabNames) / sizeof(kTabNames[0]));
+Vec2 g_tabCenters[kTabNameCount] = {{-1e30f, -1e30f}, {-1e30f, -1e30f}, {-1e30f, -1e30f}, {-1e30f, -1e30f},
+                                    {-1e30f, -1e30f}, {-1e30f, -1e30f}, {-1e30f, -1e30f}};
+
 } // namespace
+
+int DrizMenuTabCount() { return kTabNameCount; }
+const char* DrizMenuTabName(int tab) { return tab >= 0 && tab < kTabNameCount ? kTabNames[tab] : ""; }
+Vec2 DrizMenuTabCenter(int tab) {
+    return tab >= 0 && tab < kTabNameCount ? g_tabCenters[tab] : Vec2(-1e30f, -1e30f);
+}
 
 void ShowDrizMenu(Ui& ui, TextureId carbon, bool* open, bool menuKey) {
     MenuState& s = State();
@@ -858,7 +991,7 @@ void ShowDrizMenu(Ui& ui, TextureId carbon, bool* open, bool menuKey) {
     const float previousScale = g_scale;
     g_scale = std::clamp(resolutionScale * float(s.menuScale) / 100.0f, 0.5f, 4.0f);
     const UiStyle saved = ui.Style();
-    ApplySkin(ui.Style(), k);
+    SkinStyle(ui.Style(), k);
     const MenuFonts fonts = SkinFonts(k, saved.font);
     g_fontSize = fonts.size;
     g_regularFont = fonts.regular;
@@ -877,10 +1010,10 @@ void ShowDrizMenu(Ui& ui, TextureId carbon, bool* open, bool menuKey) {
     const float t = 1.0f - eased;
     switch (k.animations ? k.openStyle : int(kOpenInstant)) {
     case kOpenFade: fade = eased; break;
-    case kOpenSlideDown: fade = eased; offset.y = -std::floor(Px(40.0f) * t); break;
-    case kOpenSlideUp: fade = eased; offset.y = std::floor(Px(40.0f) * t); break;
-    case kOpenSlideLeft: fade = eased; offset.x = -std::floor(Px(60.0f) * t); break;
-    case kOpenSlideRight: fade = eased; offset.x = std::floor(Px(60.0f) * t); break;
+    case kOpenSlideDown: fade = eased; offset.y = -Floor(Px(40.0f) * t); break;
+    case kOpenSlideUp: fade = eased; offset.y = Floor(Px(40.0f) * t); break;
+    case kOpenSlideLeft: fade = eased; offset.x = -Floor(Px(60.0f) * t); break;
+    case kOpenSlideRight: fade = eased; offset.x = Floor(Px(60.0f) * t); break;
     case kOpenUnroll: reveal = eased; break;
     default: break;
     }
@@ -890,7 +1023,7 @@ void ShowDrizMenu(Ui& ui, TextureId carbon, bool* open, bool menuKey) {
     if (g_menuRestKnown && slides && progress < 1.0f) {
         ui.SetNextWindowPos(g_menuRest + offset, Cond::Always);
     } else {
-        ui.SetNextWindowPos({std::floor(display.x * 0.5f), std::floor(display.y * 0.5f)}, Cond::FirstUseEver, {0.5f, 0.5f});
+        ui.SetNextWindowPos({Floor(display.x * 0.5f), Floor(display.y * 0.5f)}, Cond::FirstUseEver, {0.5f, 0.5f});
     }
     if (reveal < 1.0f) ui.SetNextWindowReveal(reveal);
     // The classic 660 x 560 at 1080p, resized with the scale (after a resolution or Menu scale change too).
@@ -939,7 +1072,7 @@ void ShowDrizMenu(Ui& ui, TextureId carbon, bool* open, bool menuKey) {
         using IconFn = void (*)(DrawList&, Vec2, Color);
         using TabFn = void (*)(Ui&, MenuState&, const Font*);
         struct Tab {
-            const char* id;
+            std::string_view id;
             IconFn icon;
             TabFn content;
         };
@@ -950,6 +1083,7 @@ void ShowDrizMenu(Ui& ui, TextureId carbon, bool* open, bool menuKey) {
             {"##config", IconConfig, ConfigTab},
         };
         constexpr size_t kTabCount = sizeof(kTabs) / sizeof(kTabs[0]);
+        static_assert(kTabCount == size_t(kTabNameCount), "one name per tab");
         struct Cell {
             Rect rect;
             bool selected;
@@ -973,7 +1107,8 @@ void ShowDrizMenu(Ui& ui, TextureId carbon, bool* open, bool menuKey) {
             // BeginTabItem and EndTabItem fades and slides with the tab's contents (the icons would flicker).
             const Color on = ui.GetColor(UiColor::Text, 0.85f), off = ui.GetColor(UiColor::TextDisabled);
             for (size_t i = 0; i < kTabCount; ++i) {
-                const Vec2 center(std::floor(cells[i].rect.Center().x) - 1.0f, std::floor(cells[i].rect.Center().y));
+                const Vec2 center(Floor(cells[i].rect.Center().x) - 1.0f, Floor(cells[i].rect.Center().y));
+                g_tabCenters[i] = center;
                 kTabs[i].icon(dl, center, cells[i].selected ? on : Mix(off, on, cells[i].hover));
             }
         }

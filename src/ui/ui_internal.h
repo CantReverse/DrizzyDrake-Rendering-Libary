@@ -17,6 +17,17 @@ namespace ui_detail {
 using ID = uint32_t;
 
 ID HashData(const void* data, size_t size, ID seed);
+// HashData of one 32-bit value (the same ID), inline: the IDs of a widget's parts and of its animation values are its
+// own ID mixed with a constant, several per widget per frame.
+DZ_FORCEINLINE ID HashU32(uint32_t value, ID seed) {
+    uint64_t h = ((uint64_t(seed) << 32) | seed) ^ (uint64_t(sizeof(value)) * 0xC2B2AE3D27D4EB4Full);
+    h = (h ^ uint64_t(value)) * 0x9E3779B97F4A7C15ull;
+    h ^= h >> 29;
+    h *= 0xBF58476D1CE4E5B9ull;
+    h ^= h >> 32;
+    const ID id = ID(h);
+    return id ? id : 1u;
+}
 ID HashStr(std::string_view str, ID seed);  // "###" restarts the hash so the ID ignores what precedes it
 std::string_view VisibleText(std::string_view label);  // label up to "##"
 
@@ -27,22 +38,53 @@ struct Label {
 };
 Label ParseLabel(std::string_view label, ID seed);
 
-// Per-window widget state (tree nodes open, ...): a small sorted map, cheap for the handful of entries a window has.
+// Widget state by ID (tree nodes open, animation values, ...): an open-addressing hash table. IDs are hashes already,
+// so a lookup is a mask and, nearly always, one compare; animated looks do a few of these per widget per frame.
+// Entries are never removed. Nothing is allocated until the first Set, and then only when the table grows.
 class Storage {
 public:
-    bool Has(ID key) const;
-    int GetInt(ID key, int defaultValue = 0) const;
+    bool Has(ID key) const { return Lookup(key) != nullptr; }
+    int GetInt(ID key, int defaultValue = 0) const {
+        const int* value = Lookup(key);
+        return value ? *value : defaultValue;
+    }
     void SetInt(ID key, int value);
-    float GetFloat(ID key, float defaultValue = 0.0f) const;
-    void SetFloat(ID key, float value);
-    int* Find(ID key);  // the value under `key` (an int, or a float's bits), or null; valid until the next Set
+    float GetFloat(ID key, float defaultValue = 0.0f) const {
+        const int* bits = Lookup(key);
+        if (!bits) return defaultValue;
+        float value;
+        std::memcpy(&value, bits, sizeof(value));
+        return value;
+    }
+    void SetFloat(ID key, float value) {
+        int bits;
+        std::memcpy(&bits, &value, sizeof(bits));
+        SetInt(key, bits);
+    }
+    // The value under `key` (an int, or a float's bits), or null; valid until the next Set.
+    int* Find(ID key) { return const_cast<int*>(Lookup(key)); }
 
 private:
     struct Pair {
-        ID key;
+        ID key;  // 0: an empty slot (the value of key 0 itself is kept apart, in m_zero)
         int value;
     };
-    std::vector<Pair> m_pairs;
+    DZ_FORCEINLINE const int* Lookup(ID key) const {
+        if (key == 0) return m_hasZero ? &m_zero : nullptr;
+        if (m_slots.empty()) return nullptr;
+        const size_t mask = m_slots.size() - 1;
+        for (size_t i = key & mask;; i = (i + 1) & mask) {
+            const Pair& slot = m_slots[i];
+            if (slot.key == key) return &slot.value;
+            if (slot.key == 0) return nullptr;
+        }
+    }
+    void Grow();
+
+    std::vector<Pair> m_slots;  // a power of two long, at most half full
+    uint32_t m_count = 0;
+    int m_zero = 0;
+    bool m_hasZero = false;
 };
 
 enum ItemStatus : uint32_t {
@@ -424,6 +466,7 @@ struct UiState {
     DrawData drawData;
 
     char formatBuffer[2048] = {};
+    uint32_t formatUsed = 0;  // bytes of formatBuffer written since Render last wiped it
     std::string scratchText;
     std::vector<Vec2> scratchPoints;
 };
@@ -523,6 +566,10 @@ void RenderFrame(UiState& g, const Rect& r, Color fill, bool border, float round
 void RenderBox(UiState& g, const Rect& r, Color fill, bool outline = true);
 // `fill` darkened by UiStyle::shade: the bottom color of a shaded fill.
 Color ShadeDown(const UiState& g, Color fill);
+// An outline `thickness` wide inside `r`, like DrawList::AddRect. A big square-cornered one on whole pixels is drawn as
+// four strips instead: the same pixels, without a quad over everything the outline surrounds (an outline prim is
+// shaded across its whole inside, for nothing: for a window's frame that is the whole window).
+void RenderOutline(DrawList& dl, const Rect& r, Color color, float rounding = 0.0f, float thickness = 1.0f);
 // The look-aware boxes widgets are drawn in. RenderFieldFrame: text fields, drags, combos and slider frames, in
 // UiStyle::frameShape. RenderButtonFrame: buttons in UiStyle::buttonShape; with a hard shadow a held button sinks into
 // it, and the rect returned is where it was drawn (its label goes there too).

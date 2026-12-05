@@ -556,7 +556,7 @@ void ExtrasTab(Ui& ui) {
 // A clickable card drawn in a theme's own colors: its background, a widget-colored bar, an accent dot and its name.
 bool ThemeChip(Ui& ui, UiTheme theme, float width, bool selected) {
     const UiPalette p = UiStyle::ThemePalette(theme);
-    const float height = std::floor(ui.GetFrameHeight() * 1.3f);
+    const float height = Floor(ui.GetFrameHeight() * 1.3f);
     ui.PushID(int(theme));
     const bool clicked = ui.InvisibleButton("##chip", {width, height});
     const bool hovered = ui.IsItemHovered();
@@ -579,7 +579,7 @@ bool ThemeChip(Ui& ui, UiTheme theme, float width, bool selected) {
     const float size = ui.Style().fontSize;
     const char* name = UiStyle::ThemeName(theme);
     const Vec2 textSize = font.MeasureText(name, size);
-    dl.AddTextClipped(font, size, {r.min.x + height * 0.75f, std::floor(cy - textSize.y * 0.5f)}, p.text, name,
+    dl.AddTextClipped(font, size, {r.min.x + height * 0.75f, Floor(cy - textSize.y * 0.5f)}, p.text, name,
                       Rect(r.min.x, r.min.y, r.max.x - height * 0.95f, r.max.y));
     return clicked;
 }
@@ -591,7 +591,7 @@ void CustomizeTab(Ui& ui) {
     ui.SeparatorText("Theme");
     const int columns = 3;
     const float spacing = style.itemSpacing.x;
-    const float chipW = std::floor((ui.GetContentRegionAvail().x - spacing * float(columns - 1)) / float(columns));
+    const float chipW = Floor((ui.GetContentRegionAvail().x - spacing * float(columns - 1)) / float(columns));
     for (int i = 0; i < int(UiTheme::Count); ++i) {
         if (i % columns) ui.SameLine();
         if (ThemeChip(ui, UiTheme(i), chipW, s.theme == UiTheme(i))) SetTheme(ui, UiTheme(i));
@@ -646,7 +646,7 @@ void CustomizeTab(Ui& ui) {
         static TextFilter filter;
         filter.Draw(ui, "Filter##colors");
         if (ui.BeginChild("##colors", {0.0f, 230.0f}, true)) {
-            const float half = std::floor(ui.GetContentRegionAvail().x * 0.5f);
+            const float half = Floor(ui.GetContentRegionAvail().x * 0.5f);
             int shown = 0;
             for (int i = 0; i < int(UiColor::Count); ++i) {
                 const char* name = UiStyle::ColorName(UiColor(i));
@@ -845,7 +845,7 @@ void ShowWidgetGallery(Ui& ui, TextureId image, bool* open) {
     const float tabsWidth = ui.CalcTextSize("BasicsInputColorListsTreesPopupsPlotsTablesExtrasLayoutCustomize").x +
                             11.0f * (style.framePadding.x * 2.0f + 2.0f) + style.windowPadding.x * 2.0f +
                             style.scrollbarSize + 8.0f;
-    ui.SetNextWindowSize({std::max(660.0f, std::floor(tabsWidth)), 640.0f}, Cond::FirstUseEver);
+    ui.SetNextWindowSize({std::max(660.0f, Floor(tabsWidth)), 640.0f}, Cond::FirstUseEver);
     ui.SetNextWindowPos({40.0f, 40.0f}, Cond::FirstUseEver);
     if (!ui.Begin("Widget Gallery", open, WindowFlags::MenuBar)) {
         ui.End();

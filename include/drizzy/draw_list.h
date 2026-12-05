@@ -354,6 +354,17 @@ private:
     PodArray<Rect> m_clipStack;
     PodArray<Vec2> m_path;
     PodArray<Vec2> m_scratch;  // tessellation temporaries
+    // PathArcTo: the directions (cosine, sine) to the points of the last few different arcs. Icons, gauges and
+    // spinners draw the same arcs frame after frame; their trigonometry is then done once.
+    struct ArcKey {
+        float angleMin, angleMax, radius, tolerance;
+        uint32_t requested;  // the segments argument (0: automatic)
+        uint32_t segments;   // the count used; 0: an empty slot
+    };
+    static constexpr uint32_t kArcSlots = 4, kArcMaxSegments = 48;
+    ArcKey m_arcKeys[kArcSlots] = {};
+    uint32_t m_arcNext = 0;
+    PodArray<Vec2> m_arcDirections;  // kArcSlots runs of kArcMaxSegments + 1
     PodArray<uint32_t> m_scratchIndices;
     PodArray<uint32_t> m_triangles;
 };

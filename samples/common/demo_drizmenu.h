@@ -29,4 +29,10 @@ void ShowDrizMenu(drizzy::Ui& ui, drizzy::TextureId carbon, bool* open = nullptr
 // animations off), for a host that fades more than the menu with its own toggle.
 float DrizMenuFadeTime();
 
+// For benchmarks and scripted screenshots: how many tabs the menu has, a tab's name, and the center of its cell in the
+// tab column as of the last frame the menu was shown (click there to switch to it; off-screen before the first frame).
+int DrizMenuTabCount();
+const char* DrizMenuTabName(int tab);
+drizzy::Vec2 DrizMenuTabCenter(int tab);
+
 } // namespace demo

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <emmintrin.h>  // SSE2: part of every x64 CPU
 
 namespace drizzy {
 using namespace ui_detail;
@@ -494,11 +495,14 @@ const VarInfo& GetVarInfo(UiStyleVar var) { return kVarInfo[size_t(var)]; }
 Color LerpColor(Color a, Color b, float t) {
     if (t <= 0.0f) return a;
     if (t >= 1.0f) return b;
-    auto channel = [&](int shift) {
-        const float x = float((a >> shift) & 0xFFu), y = float((b >> shift) & 0xFFu);
-        return uint32_t(x + (y - x) * t + 0.5f) << shift;
-    };
-    return channel(0) | channel(8) | channel(16) | channel(24);
+    // x + (y - x) * t + 0.5, cut to a whole number: the four channels at once (the same arithmetic, in the same order,
+    // as one channel at a time). Widgets with eased colors blend several per frame each.
+    const __m128i zero = _mm_setzero_si128();
+    const __m128 x = _mm_cvtepi32_ps(_mm_unpacklo_epi16(_mm_unpacklo_epi8(_mm_cvtsi32_si128(int(a)), zero), zero));
+    const __m128 y = _mm_cvtepi32_ps(_mm_unpacklo_epi16(_mm_unpacklo_epi8(_mm_cvtsi32_si128(int(b)), zero), zero));
+    const __m128 v = _mm_add_ps(_mm_add_ps(x, _mm_mul_ps(_mm_sub_ps(y, x), _mm_set1_ps(t))), _mm_set1_ps(0.5f));
+    const __m128i i = _mm_cvttps_epi32(v);  // 0..255 each
+    return Color(_mm_cvtsi128_si32(_mm_packus_epi16(_mm_packs_epi32(i, i), zero)));
 }
 } // namespace ui_detail
 
@@ -654,7 +658,7 @@ void UiStyle::ScaleAllSizes(float scale) {
     for (const VarInfo& info : kVarInfo) {
         if (IsUnitless(info.offset)) continue;
         float* field = reinterpret_cast<float*>(reinterpret_cast<char*>(this) + info.offset);
-        for (int i = 0; i < info.count; ++i) field[i] = std::floor(field[i] * scale);
+        for (int i = 0; i < info.count; ++i) field[i] = Floor(field[i] * scale);
     }
 }
 

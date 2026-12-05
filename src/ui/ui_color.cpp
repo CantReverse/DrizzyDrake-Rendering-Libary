@@ -30,7 +30,7 @@ void HsvToRgb(float h, float s, float v, float& r, float& g, float& b) {
         r = g = b = v;
         return;
     }
-    h = (h - std::floor(h)) * 6.0f;
+    h = (h - Floor(h)) * 6.0f;
     const int i = int(h);
     const float f = h - float(i);
     const float p = v * (1.0f - s), q = v * (1.0f - s * f), t = v * (1.0f - s * (1.0f - f));
@@ -54,7 +54,7 @@ Color ColorFromHsv(float h, float s, float v, uint32_t alpha) {
 // so no clip rect (and no extra draw command) is needed; cells that would poke out of the rounded corners are left out.
 void DrawChecker(DrawList& dl, const Rect& r, const CornerRadii& radii) {
     dl.AddRectFilled(r, Rgba(130, 130, 130), radii);
-    const float cell = std::max(4.0f, std::floor(r.Height() * 0.25f));
+    const float cell = std::max(4.0f, Floor(r.Height() * 0.25f));
     bool row = false;
     for (float y = r.min.y; y < r.max.y; y += cell, row = !row) {
         for (float x = r.min.x + (row ? cell : 0.0f); x < r.max.x; x += cell * 2.0f) {
@@ -92,7 +92,7 @@ void DrawSwatch(UiState& g, const Rect& bb, Color color, float rounding, bool sh
         fill(bb, opaque, rounding);
         return;
     }
-    const float mid = std::floor(bb.Center().x);
+    const float mid = Floor(bb.Center().x);
     fill(Rect(bb.min.x, bb.min.y, mid, bb.max.y), opaque, CornerRadii(rounding, 0.0f, 0.0f, rounding));
     const Rect right(mid, bb.min.y, bb.max.x, bb.max.y);
     const CornerRadii radii(0.0f, rounding, rounding, 0.0f);
@@ -111,7 +111,7 @@ bool SwatchButton(UiState& g, ID id, Color color, Vec2 size, uint32_t flags, flo
     const bool pressed = ButtonBehavior(g, bb, id, &hovered, &held, buttonFlags);
     Rect r = bb;
     if (slimHeight > 0.0f && slimHeight < bb.Height()) {
-        const float y = std::floor(bb.min.y + (bb.Height() - slimHeight) * 0.5f);
+        const float y = Floor(bb.min.y + (bb.Height() - slimHeight) * 0.5f);
         r = Rect(bb.min.x, y, bb.max.x, y + slimHeight);
     }
     const float rounding = std::min(g.style.frameRounding, r.Height() * 0.5f);
@@ -157,7 +157,7 @@ bool Ui::ColorPicker4(std::string_view label, Color* color, uint32_t flags, cons
     // ---- Geometry. Full: square, hue bar and alpha bar side by side. Compact: the hue bar beside the square and the
     // alpha bar under it, thin, with nothing else.
     const bool compact = style.colorPickerShape == ColorPickerShape::Compact;
-    const float barW = compact ? std::floor(g.fontSize * 0.8f) : std::floor(style.frameRounding + g.fontSize * 0.9f);
+    const float barW = compact ? Floor(g.fontSize * 0.8f) : Floor(style.frameRounding + g.fontSize * 0.9f);
     const float spacing = compact ? 4.0f : style.itemInnerSpacing.x;
     const float width = ui_detail::CalcItemWidth(g);
     const float svSize = std::max(32.0f, width - (barW + spacing) * (hasAlpha && !compact ? 2.0f : 1.0f));
@@ -172,7 +172,7 @@ bool Ui::ColorPicker4(std::string_view label, Color* color, uint32_t flags, cons
     const bool sidePreview = !compact && !(flags & ColorEditFlags::NoSidePreview);
     Rect side;
     if (sidePreview) {
-        const float sideW = std::floor(std::max(g.fontSize * 3.4f, TextSize(g, DZ_STR("Original")).x));
+        const float sideW = Floor(std::max(g.fontSize * 3.4f, TextSize(g, DZ_STR("Original")).x));
         side = Rect(block.max.x + style.itemInnerSpacing.x * 2.0f, origin.y,
                     block.max.x + style.itemInnerSpacing.x * 2.0f + sideW, origin.y + svSize);
         block.max.x = side.max.x;
@@ -233,7 +233,7 @@ bool Ui::ColorPicker4(std::string_view label, Color* color, uint32_t flags, cons
 
     // Side preview: the current color, and the original one (clicking it restores it).
     const float lineH = TextLineHeight(g);
-    const float swatchH = std::floor(std::min(g.fontSize * 2.6f, (side.Height() - lineH * 2.0f - style.itemInnerSpacing.y * 3.0f) * 0.5f));
+    const float swatchH = Floor(std::min(g.fontSize * 2.6f, (side.Height() - lineH * 2.0f - style.itemInnerSpacing.y * 3.0f) * 0.5f));
     const Rect currentSwatch(side.min.x, side.min.y + lineH + style.itemInnerSpacing.y, side.max.x,
                              side.min.y + lineH + style.itemInnerSpacing.y + swatchH);
     const Rect originalSwatch(side.min.x, currentSwatch.max.y + style.itemInnerSpacing.y * 2.0f + lineH, side.max.x,
@@ -262,7 +262,7 @@ bool Ui::ColorPicker4(std::string_view label, Color* color, uint32_t flags, cons
         // SV cursor: a ring, or (compact) a small square.
         const Vec2 svCur(sv.min.x + S * svSize, sv.min.y + (1.0f - V) * svSize);
         if (compact) {
-            const Vec2 c(std::floor(svCur.x), std::floor(svCur.y));
+            const Vec2 c(Floor(svCur.x), Floor(svCur.y));
             dl.AddRect(Rect(c - Vec2(2.0f, 2.0f), c + Vec2(3.0f, 3.0f)), colors::Black, 0.0f, 1.0f);
             dl.AddRect(Rect(c - Vec2(1.0f, 1.0f), c + Vec2(2.0f, 2.0f)), colors::White, 0.0f, 1.0f);
         } else {
@@ -286,7 +286,7 @@ bool Ui::ColorPicker4(std::string_view label, Color* color, uint32_t flags, cons
             const Color opaque = WithAlpha(*color, 255);
             if (compact) {
                 dl.AddRectGradient(alphaBar, WithAlpha(opaque, 0), opaque, Gradient::Horizontal);
-                const float ax = std::floor(alphaBar.min.x + float(ColorAlpha(*color)) / 255.0f * alphaBar.Width());
+                const float ax = Floor(alphaBar.min.x + float(ColorAlpha(*color)) / 255.0f * alphaBar.Width());
                 const Rect marker(ax - 2.0f, alphaBar.min.y - 1.0f, ax + 2.0f, alphaBar.max.y + 1.0f);
                 dl.AddRectFilled(marker, colors::White);
                 dl.AddRect(marker, colors::Black, 0.0f, 1.0f);
@@ -348,7 +348,11 @@ bool Ui::ColorEdit4(std::string_view label, Color* color, uint32_t flags) {
     bool changed = false;
     BeginGroup();
     PushID(label);
-    const ID pickerId = HashStr(DZ_STR("##picker"), w->idStack.back());
+    // The IDs of its parts, from the edit's own ID and a constant each: no label to decrypt and hash every frame, for
+    // every swatch on screen.
+    const ID seed = w->idStack.back();
+    constexpr uint32_t kPickerSalt = 0x434B4950u, kSwatchSalt = 0x48545753u, kMenuSalt = 0x554E454Du;
+    const ID pickerId = HashU32(kPickerSalt, seed);
 
     const bool showInputs = !(flags & ColorEditFlags::NoInputs);
     if (showInputs) {
@@ -357,7 +361,7 @@ bool Ui::ColorEdit4(std::string_view label, Color* color, uint32_t flags) {
         // Without a swatch the boxes fill the width exactly (the last one takes the rounding remainder).
         const bool noSwatch = (flags & ColorEditFlags::NoSwatch) != 0;
         const float spacing = g.style.itemInnerSpacing.x;
-        const float each = std::floor((full - spacing * float(noSwatch ? components - 1 : components)) / float(components));
+        const float each = Floor((full - spacing * float(noSwatch ? components - 1 : components)) / float(components));
         const float last = noSwatch ? full - (each + spacing) * float(components - 1) : each;
         if (flags & ColorEditFlags::DisplayHex) {
             char hex[16];
@@ -409,20 +413,22 @@ bool Ui::ColorEdit4(std::string_view label, Color* color, uint32_t flags) {
     if (!(flags & ColorEditFlags::NoSwatch)) {
         if (showInputs) SameLine(0.0f, g.style.itemInnerSpacing.x);
         const float h = FrameHeight(g);
-        const ID swatchId = HashStr(DZ_STR("##swatch"), w->idStack.back());
+        const ID swatchId = HashU32(kSwatchSalt, seed);
         // Pressed on mouse down, like a combo box, so that clicking the swatch of an open picker closes it: the click
         // closes the popup first (popupClosedByClick), and the swatch then leaves it closed instead of reopening it.
         const bool clicked = compact && !showInputs
-                                 ? SwatchButton(g, swatchId, *color, {std::floor(g.fontSize * 1.4f), TextLineHeight(g)}, flags,
-                                                std::floor(g.fontSize * 0.75f), kButtonPressOnClick)
-                                 : SwatchButton(g, swatchId, *color, {showInputs ? h : std::floor(h * 1.6f), h}, flags, 0.0f,
+                                 ? SwatchButton(g, swatchId, *color, {Floor(g.fontSize * 1.4f), TextLineHeight(g)}, flags,
+                                                Floor(g.fontSize * 0.75f), kButtonPressOnClick)
+                                 : SwatchButton(g, swatchId, *color, {showInputs ? h : Floor(h * 1.6f), h}, flags, 0.0f,
                                                 kButtonPressOnClick);
         swatch = w->lastItemRect;
         if (clicked && !(flags & ColorEditFlags::NoPicker) && g.popupClosedByClick != pickerId) {
             g.colorPickerOriginal = *color;
             OpenPopupEx(g, pickerId);
         }
-        if (BeginPopupContextItem(DZ_STR("##swatchmenu"))) {
+        const ID menuId = HashU32(kMenuSalt, seed);
+        if (g.mouseReleased[1] && IsItemHovered()) OpenPopupEx(g, menuId);  // BeginPopupContextItem, by ID
+        if (BeginPopupEx(*this, g, menuId, WindowFlags::None)) {
             if (MenuItem(DZ_STR("Copy"))) {
                 g.colorClipboard = *color;
                 g.hasColorClipboard = true;
@@ -433,8 +439,8 @@ bool Ui::ColorEdit4(std::string_view label, Color* color, uint32_t flags) {
             }
             EndPopup();
         }
-        if (!(flags & ColorEditFlags::NoTooltip) && IsItemHovered() && !IsPopupOpen(DZ_STR("##picker")) &&
-            !IsPopupOpen(DZ_STR("##swatchmenu"))) {
+        if (!(flags & ColorEditFlags::NoTooltip) && IsItemHovered() && !IsPopupOpenId(g, pickerId) &&
+            !IsPopupOpenId(g, menuId)) {
             BeginTooltip();
             if (!text.empty()) Text(text);
             ColorButton(DZ_STR("##tip"), *color, {g.fontSize * 3.0f, g.fontSize * 3.0f}, flags & ColorEditFlags::NoAlpha);
@@ -461,17 +467,22 @@ bool Ui::ColorEdit4(std::string_view label, Color* color, uint32_t flags) {
         g.nextWindow.hasAnchor = true;
         g.nextWindow.anchor = swatch;
     }
-    // Compact: just the picker, in a tightly padded popup.
-    if (compact) PushStyleVar(UiStyleVar::WindowPadding, {5.0f, 5.0f});
-    const bool pickerShown = pickerOpen ? BeginPopupEx(*this, g, pickerId, WindowFlags::None)
-                                        : BeginClosingPopup(*this, g, pickerId, WindowFlags::None);
-    if (compact) PopStyleVar();
+    // Compact: just the picker, in a tightly padded popup. (Closed, the usual case: nothing to begin.)
+    bool pickerShown = false;
+    if (pickerOpen || pickerClosing) {
+        if (compact) PushStyleVar(UiStyleVar::WindowPadding, {5.0f, 5.0f});
+        pickerShown = pickerOpen ? BeginPopupEx(*this, g, pickerId, WindowFlags::None)
+                                 : BeginClosingPopup(*this, g, pickerId, WindowFlags::None);
+        if (compact) PopStyleVar();
+    } else {
+        g.nextWindow.Clear();  // as a popup that is not open does
+    }
     if (pickerShown) {
         if (!text.empty() && !compact) {
             TextDisabled(text);
             Separator();
         }
-        SetNextItemWidth(std::floor(g.fontSize * (compact ? 12.0f : 11.0f)));
+        SetNextItemWidth(Floor(g.fontSize * (compact ? 12.0f : 11.0f)));
         const uint32_t pickFlags = (flags & ColorEditFlags::NoAlpha) | ColorEditFlags::NoLabel |
                                    (compact ? ColorEditFlags::NoInputs | ColorEditFlags::NoSidePreview : 0u);
         if (ColorPicker4(DZ_STR("##pick"), color, pickFlags, &g.colorPickerOriginal)) changed = true;

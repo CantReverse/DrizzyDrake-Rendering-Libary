@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <deque>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
@@ -249,14 +248,14 @@ public:
         if (m_ready.empty() && !m_pending.empty()) {
             const uint32_t slot = m_pending.front();
             if (m_fence->GetCompletedValue() >= m_frames[slot].fenceValue) {
-                m_pending.pop_front();
+                m_pending.erase(m_pending.begin());
                 double value;
                 if (ReadTimestamp(slot, value)) m_ready.push_back(value);
             }
         }
         if (m_ready.empty()) return false;
         ms = m_ready.front();
-        m_ready.pop_front();
+        m_ready.erase(m_ready.begin());
         return true;
     }
 
@@ -407,8 +406,10 @@ private:
     ComPtr<ID3D12QueryHeap> m_queryHeap;
     ComPtr<ID3D12Resource> m_queryReadback;
     UINT64 m_timestampFrequency = 0;
-    std::deque<uint32_t> m_pending;  // frame slots with unread timestamps, oldest first
-    std::deque<double> m_ready;      // measurements read early (when a slot was reused)
+    // Vectors, not deques: a handful of entries at most, and a deque allocates as it is pushed and popped (two heap
+    // allocations a frame, which the benchmark's allocation count then reported).
+    std::vector<uint32_t> m_pending;  // frame slots with unread timestamps, oldest first
+    std::vector<double> m_ready;      // measurements read early (when a slot was reused)
     std::wstring m_adapterName;
     PrimMemoryChoice m_primMemory = PrimMemoryChoice::Auto;
     d3d12::Renderer m_renderer;

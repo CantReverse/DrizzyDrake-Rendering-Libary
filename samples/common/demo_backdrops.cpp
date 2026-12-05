@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <emmintrin.h>  // SSE2: part of every x64 CPU
 
 using namespace drizzy;
 
@@ -47,6 +48,17 @@ void ParticleBackground::Update(float deltaTime, const Rect& area) {
         if (node.pos.y < 0.0f) { node.pos.y = 0.0f; node.vel.y = std::fabs(node.vel.y); }
         else if (node.pos.y > size.y) { node.pos.y = size.y; node.vel.y = -std::fabs(node.vel.y); }
     }
+
+    // The positions again as two plain arrays, for Draw's pair search: four pairs are tested per step. Padded with
+    // points too far away to link to anything, so the search can always read four at a time.
+    const size_t count = m_nodes.size();
+    m_x.resize(count + 4);
+    m_y.resize(count + 4);
+    for (size_t i = 0; i < count; ++i) {
+        m_x[i] = m_nodes[i].pos.x;
+        m_y[i] = m_nodes[i].pos.y;
+    }
+    for (size_t i = count; i < count + 4; ++i) m_x[i] = m_y[i] = 1e30f;
 }
 
 void ParticleBackground::Draw(DrawList& dl, Vec2 mouse) const {
@@ -55,15 +67,37 @@ void ParticleBackground::Draw(DrawList& dl, Vec2 mouse) const {
     const float linkSq = linkDistance * linkDistance;
     auto fadeIn = [](const Node& node) { return std::min(node.age * 2.0f, 1.0f); };
 
-    // Point-to-point links: alpha fades with distance. O(n^2), fine for a few hundred points.
-    for (size_t i = 0; i < m_nodes.size(); ++i) {
-        const Node& a = m_nodes[i];
-        for (size_t j = i + 1; j < m_nodes.size(); ++j) {
-            const Node& b = m_nodes[j];
-            const float d2 = LengthSq(b.pos - a.pos);
-            if (d2 >= linkSq) continue;
-            const float t = (1.0f - std::sqrt(d2) / linkDistance) * std::min(fadeIn(a), fadeIn(b));
-            dl.AddLine(origin + a.pos, origin + b.pos, ScaleAlpha(lineColor, t * 0.4f), lineWidth);
+    // Point-to-point links: alpha fades with distance. Every pair is tested (fine for a few hundred points), four at a
+    // time: most are too far apart, and the few that link are then drawn one by one, in the same order as a plain
+    // double loop would find them (the lines are translucent and cross, so their order is part of the picture).
+    const size_t count = m_nodes.size();
+    auto link = [&](const Node& a, const Node& b) {
+        const float d2 = LengthSq(b.pos - a.pos);
+        if (d2 >= linkSq) return;
+        const float t = (1.0f - std::sqrt(d2) / linkDistance) * std::min(fadeIn(a), fadeIn(b));
+        dl.AddLine(origin + a.pos, origin + b.pos, ScaleAlpha(lineColor, t * 0.4f), lineWidth);
+    };
+    if (m_x.size() == count + 4) {
+        const float* xs = m_x.data();
+        const float* ys = m_y.data();
+        const __m128 limit = _mm_set1_ps(linkSq);
+        for (size_t i = 0; i < count; ++i) {
+            const Node& a = m_nodes[i];
+            const __m128 ax = _mm_set1_ps(xs[i]), ay = _mm_set1_ps(ys[i]);
+            for (size_t j = i + 1; j < count; j += 4) {
+                const __m128 dx = _mm_sub_ps(_mm_loadu_ps(xs + j), ax), dy = _mm_sub_ps(_mm_loadu_ps(ys + j), ay);
+                const __m128 d2 = _mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy));
+                // Not (d2 >= limit): the pairs the plain test keeps. The padding is infinitely far, so never kept.
+                int near = _mm_movemask_ps(_mm_cmpnge_ps(d2, limit));
+                for (size_t k = j; near; ++k, near >>= 1) {
+                    if (near & 1) link(a, m_nodes[k]);
+                }
+            }
+        }
+    } else {
+        // Drawn without an Update since the points changed: the plain search.
+        for (size_t i = 0; i < count; ++i) {
+            for (size_t j = i + 1; j < count; ++j) link(m_nodes[i], m_nodes[j]);
         }
     }
     // Point-to-cursor links: brighter, so the field visibly reaches for the mouse as it moves.
@@ -204,7 +238,7 @@ void Backdrop::Draw(DrawList& dl, const Rect& area, float deltaTime, const Font*
                 drop.speed = 5.0f + Random01() * 11.0f;
                 drop.length = 6 + int(Random01() * 18.0f);
             }
-            const int headRow = int(std::floor(drop.head));
+            const int headRow = int(Floor(drop.head));
             for (int k = 0; k < drop.length; ++k) {
                 const int row = headRow - k;
                 if (row < 0 || float(row) > rows) continue;
@@ -238,7 +272,7 @@ void Backdrop::Draw(DrawList& dl, const Rect& area, float deltaTime, const Font*
         break;
     }
     case BackdropKind::Synthwave: {
-        const float horizon = std::floor(o.y + size.y * 0.62f);
+        const float horizon = Floor(o.y + size.y * 0.62f);
         const float cx = area.Center().x;
         // Sky glow and the striped sun on the horizon.
         dl.AddRectGradient(Rect(o.x, o.y, area.max.x, horizon), WithAlpha(accent, 0), ScaleAlpha(accent, 0.3f),

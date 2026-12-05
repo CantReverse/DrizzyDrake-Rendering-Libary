@@ -38,6 +38,7 @@
 // Set by the vertex shader for the pixel shader, in the bits that hold the fp16 parameter in a record (the vertex
 // shader passes the pixel shader only the low 16 bits of the record's flags).
 #define PS_INTERIOR       (1u << 16)  // a big untextured rect: uv holds the position scaled to its interior, [-1, 1]
+#define PS_INTERIOR_TEX   (1u << 17)  // a big textured rect (an image): shape.w is the inset its interior starts at
 #define PARAM_SHIFT       16
 
 #define GLOBAL_LINEAR (1u << 0)  // write linear color (sRGB views, scRGB, HDR10), scaled by g_colorScale
@@ -330,10 +331,14 @@ VSOut VSMain(uint vertexId : SV_VertexID) {
         o.shape.w *= s;    // interior fast-path inset
         o.radii *= s;
         if (type == PRIM_SHADOW) o.uv *= s;  // cut-out caster offset
-        if (type == PRIM_RECT && o.shape.w > 0.0 && (p.flags & FLAG_TEXTURED) == 0) {
-            // The interior fast path (PSMain), through uv, which untextured rects leave unused.
-            o.uv = o.local / (o.shape.xy - o.shape.w);
-            o.flags |= PS_INTERIOR;
+        if (type == PRIM_RECT && o.shape.w > 0.0) {
+            if ((p.flags & FLAG_TEXTURED) == 0) {
+                // The interior fast path (PSMain), through uv, which untextured rects leave unused.
+                o.uv = o.local / (o.shape.xy - o.shape.w);
+                o.flags |= PS_INTERIOR;
+            } else {
+                o.flags |= PS_INTERIOR_TEX;  // images need uv: their interior is found from local and shape (Shade)
+            }
         }
     }
 
@@ -389,13 +394,19 @@ float4 Shade(VSOut i) {
             if ((i.flags & FLAG_TEX_ALPHA) != 0) {
                 fill *= t.r;
             } else {
-                if ((g_globalFlags & GLOBAL_LINEAR) != 0) t.rgb = SrgbToLinear(t.rgb);
+                // A real branch on a constant, like the PQ encode in PSMain: flattened, every pixel of every image
+                // paid for three pow() that SDR targets then threw away.
+                [branch] if ((g_globalFlags & GLOBAL_LINEAR) != 0) t.rgb = SrgbToLinear(t.rgb);
                 t.rgb *= t.a;
                 fill *= t;
             }
         }
 
-        if (type == PRIM_QUAD) {
+        // Deep inside a big image (a tiled background, a picture): past every corner and the anti-aliasing ramp the
+        // coverage is 1, so the tinted texel is the result and the distance math below is skipped.
+        [branch] if ((i.flags & PS_INTERIOR_TEX) != 0 && all(abs(i.local) < i.shape.xy - i.shape.w)) {
+            result = fill;
+        } else if (type == PRIM_QUAD) {
             result = fill;  // tessellated geometry carries its own anti-aliasing fringe
         } else if (type == PRIM_POLY) {
             result = fill * saturate(0.5 - max(max(i.local.x, i.local.y), i.uv.x));

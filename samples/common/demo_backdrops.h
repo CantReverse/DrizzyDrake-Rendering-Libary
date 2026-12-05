@@ -43,6 +43,7 @@ private:
     float Random01();
 
     std::vector<Node> m_nodes;
+    std::vector<float> m_x, m_y;  // the points' positions as plain arrays (plus padding), for Draw's pair search
     drizzy::Rect m_area;
     uint32_t m_rng = 20251007u;  // fixed seed: screenshots are reproducible
 };

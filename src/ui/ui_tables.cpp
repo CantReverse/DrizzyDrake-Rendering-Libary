@@ -50,9 +50,9 @@ void ComputeColumnX(UiState& g, TableState& t) {
         const float w = (c.flags & TableColumnFlags::WidthFixed) ? c.width
                         : weights > 0.0f ? stretchSpace * c.weight / weights
                                          : 0.0f;
-        c.x0 = std::floor(x);
+        c.x0 = Floor(x);
         x += w;
-        c.x1 = std::floor(x);
+        c.x1 = Floor(x);
     }
     // Rounding must not leave a gap at the right edge.
     if (!t.columns.empty() && !(t.columns.back().flags & TableColumnFlags::WidthFixed)) t.columns.back().x1 = t.x1;
@@ -200,7 +200,7 @@ TableState* CurrentTable(UiState& g) {
 void TableEndRow(UiState& g, TableState& t) {
     if (!t.inRow) return;
     if (t.column >= 0) EndCell(g, t);
-    const float bottom = std::floor(std::max(t.rowBottom, t.rowTop + t.rowMinHeight));
+    const float bottom = Floor(std::max(t.rowBottom, t.rowTop + t.rowMinHeight));
     // Backgrounds and row lines go to the window's list before the cells, so they sit under them. With a frozen
     // header they must not reach under it, so they start at the body's top.
     DrawList& main = *t.mainList;
@@ -469,7 +469,7 @@ void Ui::EndTable() {
         main.AddRectFilled(Rect(x - 1.0f, top, x + 1.0f, visibleBottom), StyleColor(g, UiColor::ResizeGripHovered));
     }
     if (t.hasHeader) main.AddRectFilled(Rect(t.x0, t.headerBottom - 1.0f, t.x1, t.headerBottom), border);
-    if (t.flags & TableFlags::BordersOuter) main.AddRect(Rect(t.x0, top, t.x1, visibleBottom), border);
+    if (t.flags & TableFlags::BordersOuter) RenderOutline(main, Rect(t.x0, top, t.x1, visibleBottom), border);
 
     t.lastHeight = bottom - t.top;
     t.sortInitialized = true;

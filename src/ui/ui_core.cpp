@@ -106,7 +106,7 @@ Vec2 CalcAutoFitSize(const UiState& g, const Window* w, float maxHeight) {
     if (!(w->flags & kWindowChild) && g.displaySize.x > 0.0f) {
         size = MinV(size, g.displaySize - g.style.windowPadding * 2.0f);
     }
-    return {std::floor(size.x), std::floor(size.y)};
+    return {Floor(size.x), Floor(size.y)};
 }
 
 void UpdateHoveredWindow(UiState& g) {
@@ -193,24 +193,24 @@ void RenderBevelFrame(UiState& g, const Window* w, Color body, float rounding) {
     if (b > 0.0f) {
         const Color chrome = StyleColor(g, UiColor::TitleBg);
         const Color light = LerpColor(chrome, StyleColor(g, UiColor::Text), 0.11f);
-        dl.AddRect(o, chrome, rounding, b);
-        dl.AddRect(o, StyleColor(g, UiColor::Border), rounding, 1.0f);
+        RenderOutline(dl, o, chrome, rounding, b);
+        RenderOutline(dl, o, StyleColor(g, UiColor::Border), rounding, 1.0f);
         if (b >= 3.0f) {
-            dl.AddRect(o.Expanded(-1.0f), light, std::max(rounding - 1.0f, 0.0f), 1.0f);
-            dl.AddRect(o.Expanded(1.0f - b), light, std::max(rounding - b + 1.0f, 0.0f), 1.0f);
+            RenderOutline(dl, o.Expanded(-1.0f), light, std::max(rounding - 1.0f, 0.0f), 1.0f);
+            RenderOutline(dl, o.Expanded(1.0f - b), light, std::max(rounding - b + 1.0f, 0.0f), 1.0f);
         }
     }
-    const float h = std::floor(g.style.windowStripe);
+    const float h = Floor(g.style.windowStripe);
     if (h <= 0.0f) return;
     const Rect s(o.min.x + b + 1.0f, o.min.y + b + 1.0f, o.max.x - b - 1.0f, o.min.y + b + 1.0f + h);
     if (s.Width() <= 2.0f) return;
-    const float mid = std::floor(s.Center().x);
+    const float mid = Floor(s.Center().x);
     const Color c[3] = {StyleColor(g, UiColor::StripeStart), StyleColor(g, UiColor::StripeMid),
                         StyleColor(g, UiColor::StripeEnd)};
     const float loop = g.style.windowStripeTime;
     // Where the stripe's left end is in the repeating pattern (whole pixels, so the pieces meet without seams).
-    const float half = std::floor(s.Width() * 0.5f), period = half * 4.0f;  // keys every half width
-    const float start = loop > 0.0f ? period - std::floor(float(std::fmod(g.time, double(loop)) / double(loop)) * period) : 0.0f;
+    const float half = Floor(s.Width() * 0.5f), period = half * 4.0f;  // keys every half width
+    const float start = loop > 0.0f ? period - Floor(float(std::fmod(g.time, double(loop)) / double(loop)) * period) : 0.0f;
     auto row = [&](float y0, float y1, float dim) {
         Color d[3];
         for (int i = 0; i < 3; ++i) d[i] = LerpColor(c[i], WithAlpha(colors::Black, ColorAlpha(c[i])), dim);
@@ -229,7 +229,7 @@ void RenderBevelFrame(UiState& g, const Window* w, Color body, float rounding) {
         };
         float u = std::fmod(start, period), x = s.min.x;
         while (x < s.max.x) {
-            const float keyEnd = (std::floor(u / half) + 1.0f) * half;  // the next key
+            const float keyEnd = (Floor(u / half) + 1.0f) * half;  // the next key
             const float len = std::min(std::min(keyEnd, period) - u, s.max.x - x);
             const float uEnd = u + len;
             dl.AddRectGradient(Rect(x, y0, x + len, y1), colorAt(u), uEnd >= period ? keys[4] : colorAt(uEnd),
@@ -253,7 +253,7 @@ void RenderOutlineLines(UiState& g, DrawList& dl, const Rect& r, int lines, floa
         const Color c = StyleColor(g, i == 0 ? UiColor::Border : UiColor::Separator);
         const Rect e = r.Expanded(-float(i));
         if (gapMax <= gapMin) {
-            dl.AddRect(e, c, 0.0f, 1.0f);
+            RenderOutline(dl, e, c);
             continue;
         }
         if (gapMin > e.min.x) dl.AddRectFilled(Rect(e.min.x, e.min.y, gapMin, e.min.y + 1.0f), c);
@@ -303,7 +303,7 @@ Label ParseLabel(std::string_view label, ID seed) {
     const char* begin = label.data();
     const char* end = begin + label.size();
     for (const char* p = begin; p < end;) {
-        const char* mark = static_cast<const char*>(std::memchr(p, '#', size_t(end - p)));
+        const char* mark = detail::FindByte(p, end, '#');
         if (!mark || mark + 1 >= end) break;
         if (mark[1] != '#') {
             p = mark + 1;
@@ -329,53 +329,40 @@ std::string_view VisibleText(std::string_view label) {
     return hidden == std::string_view::npos ? label : label.substr(0, hidden);
 }
 
-bool Storage::Has(ID key) const {
-    const auto it = std::lower_bound(m_pairs.begin(), m_pairs.end(), key,
-                                     [](const Pair& p, ID k) { return p.key < k; });
-    return it != m_pairs.end() && it->key == key;
-}
-
-int Storage::GetInt(ID key, int defaultValue) const {
-    const auto it = std::lower_bound(m_pairs.begin(), m_pairs.end(), key,
-                                     [](const Pair& p, ID k) { return p.key < k; });
-    return (it != m_pairs.end() && it->key == key) ? it->value : defaultValue;
-}
-
 void Storage::SetInt(ID key, int value) {
-    const auto it = std::lower_bound(m_pairs.begin(), m_pairs.end(), key,
-                                     [](const Pair& p, ID k) { return p.key < k; });
-    if (it != m_pairs.end() && it->key == key) {
-        it->value = value;
-    } else {
-        m_pairs.insert(it, {key, value});
+    if (int* existing = Find(key)) {
+        *existing = value;
+        return;
     }
+    if (key == 0) {
+        m_zero = value;
+        m_hasZero = true;
+        return;
+    }
+    if ((size_t(m_count) + 1) * 2 > m_slots.size()) Grow();
+    const size_t mask = m_slots.size() - 1;
+    size_t i = key & mask;
+    while (m_slots[i].key != 0) i = (i + 1) & mask;
+    m_slots[i] = {key, value};
+    ++m_count;
 }
 
-float Storage::GetFloat(ID key, float defaultValue) const {
-    if (!Has(key)) return defaultValue;
-    const int bits = GetInt(key);
-    float value;
-    std::memcpy(&value, &bits, sizeof(value));
-    return value;
-}
-
-void Storage::SetFloat(ID key, float value) {
-    int bits;
-    std::memcpy(&bits, &value, sizeof(bits));
-    SetInt(key, bits);
-}
-
-int* Storage::Find(ID key) {
-    const auto it = std::lower_bound(m_pairs.begin(), m_pairs.end(), key,
-                                     [](const Pair& p, ID k) { return p.key < k; });
-    return (it != m_pairs.end() && it->key == key) ? &it->value : nullptr;
+void Storage::Grow() {
+    std::vector<Pair> old(m_slots.empty() ? size_t(16) : m_slots.size() * 2);
+    old.swap(m_slots);
+    const size_t mask = m_slots.size() - 1;
+    for (const Pair& pair : old) {
+        if (pair.key == 0) continue;
+        size_t i = pair.key & mask;
+        while (m_slots[i].key != 0) i = (i + 1) & mask;
+        m_slots[i] = pair;
+    }
 }
 
 bool IsMouseValid(Vec2 pos) { return pos.x > -1e29f && pos.y > -1e29f; }
 
 ID ChromeId(const Window* window, ChromePart part) {
-    const uint32_t salt = uint32_t(part);
-    return HashData(&salt, sizeof(salt), window->id);
+    return HashU32(uint32_t(part), window->id);
 }
 
 ID MoveId(const Window* window) { return ChromeId(window, ChromePart::Move); }
@@ -521,15 +508,15 @@ void ClosePopupToLevel(UiState& g, size_t level) {
 }
 
 // ---- Layout ---------------------------------------------------------------------------------------------------------
-float TextLineHeight(const UiState& g) { return std::floor(g.font->LineHeight() * g.fontSize + 0.5f); }
+float TextLineHeight(const UiState& g) { return Floor(g.font->LineHeight() * g.fontSize + 0.5f); }
 
 float FrameHeight(const UiState& g) { return TextLineHeight(g) + g.style.framePadding.y * 2.0f; }
 
 Vec2 TextSize(const UiState& g, std::string_view text, float wrapWidth) {
     if (text.empty()) return {};
     const Vec2 size = g.font->MeasureText(text, g.fontSize, wrapWidth);
-    const float lines = std::floor(size.y / (g.font->LineHeight() * g.fontSize) + 0.5f);
-    return {std::ceil(size.x), lines * TextLineHeight(g)};
+    const float lines = Floor(size.y / (g.font->LineHeight() * g.fontSize) + 0.5f);
+    return {Ceil(size.x), lines * TextLineHeight(g)};
 }
 
 void ItemSize(UiState& g, Vec2 size, float textBaseOffset) {
@@ -539,8 +526,8 @@ void ItemSize(UiState& g, Vec2 size, float textBaseOffset) {
     const float lineY = w->cursorPos.y;
     const float lineHeight = std::max(w->currLineHeight, size.y + offsetToMatchBaseline);
     w->cursorPosPrevLine = {w->cursorPos.x + size.x, lineY};
-    w->cursorPos.x = std::floor(w->contentStartX + w->indent);
-    w->cursorPos.y = std::floor(lineY + lineHeight + g.style.itemSpacing.y);
+    w->cursorPos.x = Floor(w->contentStartX + w->indent);
+    w->cursorPos.y = Floor(lineY + lineHeight + g.style.itemSpacing.y);
     w->cursorMaxPos.x = std::max(w->cursorMaxPos.x, w->cursorPosPrevLine.x);
     w->cursorMaxPos.y = std::max(w->cursorMaxPos.y, w->cursorPos.y - g.style.itemSpacing.y);
     w->prevLineHeight = lineHeight;
@@ -609,7 +596,7 @@ float CalcItemWidth(const UiState& g) {
     const Window* w = g.current;
     float width = g.nextItem.hasWidth ? g.nextItem.width : w->itemWidth;
     if (width < 0.0f) width = std::max(1.0f, w->contentRegionMax.x - w->cursorPos.x + width);
-    return std::floor(width);
+    return Floor(width);
 }
 
 Vec2 CalcItemSize(const UiState& g, Vec2 size, float defaultW, float defaultH) {
@@ -617,7 +604,7 @@ Vec2 CalcItemSize(const UiState& g, Vec2 size, float defaultW, float defaultH) {
     const Vec2 avail = w->contentRegionMax - w->cursorPos;
     const float x = size.x == 0.0f ? defaultW : (size.x < 0.0f ? std::max(4.0f, avail.x + size.x) : size.x);
     const float y = size.y == 0.0f ? defaultH : (size.y < 0.0f ? std::max(4.0f, avail.y + size.y) : size.y);
-    return {std::floor(x), std::floor(y)};
+    return {Floor(x), Floor(y)};
 }
 
 LabeledFrame LayoutLabeledFrame(const UiState& g, Vec2 frameSize, float labelWidth) {
@@ -659,8 +646,7 @@ float AnimateTo(UiState& g, ID key, float target, float duration) {
 float ItemAnimSlow(UiState& g, ID id, AnimSalt salt, bool on, float duration, bool fromTarget) {
     const float target = on ? 1.0f : 0.0f;
     if (duration <= 0.0f || id == 0) return target;
-    const uint32_t s = salt;
-    const ID key = HashData(&s, sizeof(s), id);
+    const ID key = HashU32(salt, id);
     int* slot = g.animations.Find(key);
     float value = 0.0f;
     if (slot) {
@@ -680,8 +666,7 @@ float ItemAnimSlow(UiState& g, ID id, AnimSalt salt, bool on, float duration, bo
 
 float ItemAnimValueSlow(UiState& g, ID id, AnimSalt salt, float target, float duration, bool instant) {
     if (duration <= 0.0f || id == 0) return target;
-    const uint32_t s = salt;
-    const ID key = HashData(&s, sizeof(s), id);
+    const ID key = HashU32(salt, id);
     int* slot = g.animations.Find(key);
     if (!slot) {
         g.animations.SetFloat(key, target);
@@ -764,6 +749,24 @@ void RenderFrame(UiState& g, const Rect& r, Color fill, bool border, float round
     RenderBevel(g, r, rounding, withBorder ? g.style.frameBorderSize : 0.0f);
 }
 
+void RenderOutline(DrawList& dl, const Rect& r, Color color, float rounding, float thickness) {
+    // Strips only where they are exactly the outline prim's pixels (square corners, every edge on a pixel boundary), and
+    // where the outline surrounds enough for the three extra prims to pay for themselves.
+    constexpr float kMinHollowArea = 64.0f * 64.0f;
+    const auto whole = [](float v) { return v == Floor(v); };
+    const float t = thickness;
+    const float innerW = r.Width() - t * 2.0f, innerH = r.Height() - t * 2.0f;
+    if (rounding > 0.0f || !(t >= 1.0f) || !(innerW > 0.0f && innerH > 0.0f && innerW * innerH >= kMinHollowArea) ||
+        !(whole(r.min.x) && whole(r.min.y) && whole(r.max.x) && whole(r.max.y) && whole(t))) {
+        dl.AddRect(r, color, rounding, thickness);
+        return;
+    }
+    dl.AddRectFilled(Rect(r.min.x, r.min.y, r.max.x, r.min.y + t), color);
+    dl.AddRectFilled(Rect(r.min.x, r.max.y - t, r.max.x, r.max.y), color);
+    dl.AddRectFilled(Rect(r.min.x, r.min.y + t, r.min.x + t, r.max.y - t), color);
+    dl.AddRectFilled(Rect(r.max.x - t, r.min.y + t, r.max.x, r.max.y - t), color);
+}
+
 void RenderBox(UiState& g, const Rect& r, Color fill, bool outline) {
     RectStyle style;
     SetShadedFill(g, style, fill);
@@ -826,7 +829,7 @@ Rect RenderButtonFrame(UiState& g, const Rect& r, float hover, float press, floa
             bb = r.Translated(s.hardShadow);
         } else {
             dl.AddRectFilled(r.Translated(s.hardShadow), StyleColor(g, UiColor::WindowShadow), rounding);
-            if (press > 0.0f) bb = r.Translated(Vec2(std::floor(s.hardShadow.x * press), std::floor(s.hardShadow.y * press)));
+            if (press > 0.0f) bb = r.Translated(Vec2(Floor(s.hardShadow.x * press), Floor(s.hardShadow.y * press)));
         }
     }
     if (s.buttonShape == ButtonShape::Outline) {
@@ -919,7 +922,7 @@ void RenderTextAligned(UiState& g, const Rect& r, std::string_view text, Vec2 al
     if (text.empty()) return;
     const Vec2 size = knownSize ? *knownSize : TextSize(g, text);
     Vec2 pos = r.min + MaxV(Vec2(), (r.Size() - size) * align);
-    pos = {std::floor(pos.x), std::floor(pos.y)};
+    pos = {Floor(pos.x), Floor(pos.y)};
     // Text that overflows is trimmed glyph by glyph, which keeps it in the current draw command.
     const Rect clipRect = clip ? *clip : r;
     const bool needClip = pos.x + size.x > clipRect.max.x || pos.x < clipRect.min.x;
@@ -933,8 +936,8 @@ void RenderTextAligned(UiState& g, const Rect& r, std::string_view text, Vec2 al
 void RenderTextOverFill(UiState& g, const Rect& r, std::string_view text, float fillX) {
     if (text.empty()) return;
     const Vec2 size = TextSize(g, text);
-    const Vec2 pos(std::floor(r.min.x + std::max(0.0f, (r.Width() - size.x) * 0.5f)),
-                   std::floor(r.min.y + std::max(0.0f, (r.Height() - size.y) * 0.5f)));
+    const Vec2 pos(Floor(r.min.x + std::max(0.0f, (r.Width() - size.x) * 0.5f)),
+                   Floor(r.min.y + std::max(0.0f, (r.Height() - size.y) * 0.5f)));
     const Color over = StyleColor(g, UiColor::AccentText), past = StyleColor(g, UiColor::Text);
     if (fillX <= pos.x) {
         RenderTextAligned(g, r, text, {0.5f, 0.5f}, nullptr, &size, past);
@@ -984,6 +987,9 @@ void RenderCheckMark(UiState& g, Vec2 pos, Color color, float size) {
 const char* FormatV(UiState& g, const char* format, va_list args) {
     const int n = std::vsnprintf(g.formatBuffer, sizeof(g.formatBuffer), format, args);
     if (n < 0) g.formatBuffer[0] = '\0';
+    // How much of the buffer holds text now (Render wipes that much): everything, when the text was cut short or failed.
+    g.formatUsed = n >= 0 && size_t(n) < sizeof(g.formatBuffer) ? std::max(g.formatUsed, uint32_t(n) + 1u)
+                                                                 : uint32_t(sizeof(g.formatBuffer));
     return g.formatBuffer;
 }
 
@@ -1050,12 +1056,16 @@ template <typename Convert>
 const char* FormatSimple(UiState& g, const SimpleFormat& f, Convert convert) {
     char* out = g.formatBuffer;
     const char* end = g.formatBuffer + sizeof(g.formatBuffer) - 1;
+    // How much of the buffer holds text (Render wipes that much). A failure may leave anything anywhere in it: all of it.
+    const uint32_t usedBefore = g.formatUsed;
+    g.formatUsed = uint32_t(sizeof(g.formatBuffer));
     if (!AppendLiteral(out, end, f.prefix)) return nullptr;
     const std::to_chars_result r = convert(out, end);
     if (r.ec != std::errc()) return nullptr;
     out = r.ptr;
     if (!AppendLiteral(out, end, f.suffix)) return nullptr;
     *out = '\0';
+    g.formatUsed = std::max(usedBefore, uint32_t(out - g.formatBuffer) + 1u);
     return g.formatBuffer;
 }
 
@@ -1196,7 +1206,7 @@ void Ui::NewFrame() {
         while (w && ((w->flags & WindowFlags::NoScrollWithMouse) || w->scrollMax.y <= 0.0f)) w = w->parent;
         if (w) {
             const float viewHeight = w->innerRect.Height();
-            const float step = std::floor(std::min(5.0f * g.fontSize, 0.67f * viewHeight));
+            const float step = Floor(std::min(5.0f * g.fontSize, 0.67f * viewHeight));
             w->scrollTargetY = Clamp(w->scroll.y - g.input.mouseWheel * step, 0.0f, w->scrollMax.y);
             w->scrollTargetCenterRatio = 0.0f;
         }
@@ -1269,7 +1279,11 @@ const DrawData& Ui::Render() {
     // The per-frame scratch buffers held caller data (formatted slider/label text, the password mask). Every glyph is
     // already baked into the draw lists above, so nothing still points at these - wipe the plaintext now rather than
     // leave this frame's text resident until the next one overwrites it.
-    detail::ObfWipe(g.formatBuffer, sizeof(g.formatBuffer));
+    // (Only as far as this frame wrote: the rest of the buffer is still zero from the last wipe.)
+    if (g.formatUsed) {
+        detail::ObfWipe(g.formatBuffer, g.formatUsed);
+        g.formatUsed = 0;
+    }
     if (!g.scratchText.empty()) {
         detail::ObfWipe(g.scratchText.data(), static_cast<unsigned>(g.scratchText.size()));
         g.scratchText.clear();
@@ -1289,13 +1303,23 @@ DrawList& Ui::ForegroundDrawList() { return m->foreground; }
 // =====================================================================================================================
 // Windows
 // =====================================================================================================================
+namespace {
+bool BeginWindow(UiState& g, ID id, Window* w, std::string_view name, bool* open, uint32_t flags);
+}
+
 bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
     UiState& g = *m;
     DZ_ASSERT(g.withinFrame && "Begin must be called between NewFrame and Render");
     DZ_ASSERT(!name.empty());
-    const UiStyle& style = g.style;
     const ID id = HashStr(name, 0);
-    Window* w = FindWindow(g, id);
+    return BeginWindow(g, id, FindWindow(g, id), name, open, flags);
+}
+
+namespace {
+
+// Begin, for the window with `id`: `w` when it exists already, or null to create it (the only time `name` is read).
+bool BeginWindow(UiState& g, ID id, Window* w, std::string_view name, bool* open, uint32_t flags) {
+    const UiStyle& style = g.style;
     const bool created = w == nullptr;
     if (created) {
         w = CreateWindowImpl(g, name, id, flags);
@@ -1406,7 +1430,7 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
                   : isChild                             ? (w->childBorder ? (bevel ? 2.0f : 1.0f) : 0.0f)
                   : bevel && !frameChrome               ? 2.0f
                                                         : style.windowBorderSize;
-    w->chromeTop = frameChrome ? w->borderSize + (style.windowStripe > 0.0f ? std::floor(style.windowStripe) + 2.0f : 0.0f)
+    w->chromeTop = frameChrome ? w->borderSize + (style.windowStripe > 0.0f ? Floor(style.windowStripe) + 2.0f : 0.0f)
                                : 0.0f;
     const bool autoResize = (flags & WindowFlags::AlwaysAutoResize) != 0;
     if (created && !sizeFromNext && !isChild) {
@@ -1451,7 +1475,7 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
         w->pos.x = Clamp(w->pos.x, grab - w->size.x, g.displaySize.x - grab);
         w->pos.y = Clamp(w->pos.y, 0.0f, std::max(0.0f, g.displaySize.y - std::max(w->titleBarHeight, 20.0f)));
     }
-    w->pos = {std::floor(w->pos.x), std::floor(w->pos.y)};
+    w->pos = {Floor(w->pos.x), Floor(w->pos.y)};
 
     // Window decorations are hit-tested against the whole window.
     w->outerRect = Rect::FromPosSize(w->pos, w->size);
@@ -1461,7 +1485,7 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
     const bool resizable = !(flags & (WindowFlags::NoResize | WindowFlags::AlwaysAutoResize)) && !isChild &&
                            !isPopup && !isTooltip && !w->collapsed;
     w->resizable = resizable;
-    const float gripSize = std::floor(std::max(g.fontSize * 1.1f, style.windowRounding + 1.0f + g.fontSize * 0.2f));
+    const float gripSize = Floor(std::max(g.fontSize * 1.1f, style.windowRounding + 1.0f + g.fontSize * 0.2f));
     Color gripColor = 0;
     uint32_t resizeEdges = 0;  // edges under the mouse or being dragged, highlighted when the frame is drawn
     bool resizeHeld = false;
@@ -1499,8 +1523,8 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
                     if (resizeEdges & kEdgeRight) r.max.x = std::max(r.max.x + d.x, r.min.x + minSize.x);
                     if (resizeEdges & kEdgeTop) r.min.y = std::min(std::max(r.min.y + d.y, 0.0f), r.max.y - minSize.y);
                     if (resizeEdges & kEdgeBottom) r.max.y = std::max(r.max.y + d.y, r.min.y + minSize.y);
-                    w->pos = {std::floor(r.min.x), std::floor(r.min.y)};
-                    w->sizeFull = {std::floor(r.max.x) - w->pos.x, std::floor(r.max.y) - w->pos.y};
+                    w->pos = {Floor(r.min.x), Floor(r.min.y)};
+                    w->sizeFull = {Floor(r.max.x) - w->pos.x, Floor(r.max.y) - w->pos.y};
                     w->autoFitFrames = 0;
                 }
             } else {
@@ -1527,7 +1551,7 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
         w->scroll.y = w->scrollTargetY - w->scrollTargetCenterRatio * viewHeight;
         w->scrollTargetY = -1.0f;
     }
-    w->scroll.y = std::floor(Clamp(w->scroll.y, 0.0f, w->scrollMax.y));
+    w->scroll.y = Floor(Clamp(w->scroll.y, 0.0f, w->scrollMax.y));
     const float scrollbarW = w->scrollbarY ? style.scrollbarSize : 0.0f;
     const float topChrome = TopChromeHeight(w) + w->menuBarHeight;
     w->innerRect = Rect(w->pos.x + borderSize, w->pos.y + topChrome,
@@ -1585,7 +1609,7 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
                 g.activeIdClickOffset.y = onGrab ? g.mousePos.y - grabY : grabH * 0.5f;
             }
             const float t = Clamp((g.mousePos.y - g.activeIdClickOffset.y - track.min.y) / travel, 0.0f, 1.0f);
-            w->scroll.y = std::floor(t * w->scrollMax.y);
+            w->scroll.y = Floor(t * w->scrollMax.y);
             grabY = track.min.y + travel * t;
         }
         grab = Rect(track.min.x + 2.0f, grabY + 2.0f, track.max.x - 2.0f, grabY + grabH - 2.0f);
@@ -1612,7 +1636,7 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
     }
     const float reveal = std::min(w->anchored ? EaseOut(w->unroll) : 1.0f, next.reveal >= 0.0f ? next.reveal : 1.0f);
     if (reveal < 1.0f) {
-        const float h = std::floor(w->size.y * reveal);
+        const float h = Floor(w->size.y * reveal);
         const bool above = w->anchored && w->pos.y + w->size.y <= next.anchor.min.y + 1.0f;  // unrolls upward
         if (above) w->outerRect.min.y = w->outerRect.max.y - h;
         else w->outerRect.max.y = w->outerRect.min.y + h;
@@ -1657,7 +1681,7 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
         } else if (w->groupBox || (bevel && border)) {
             // Lines instead of one bordered prim: a group box's title breaks its top border, which runs through the
             // middle of the title line.
-            const float drop = w->groupBox ? std::floor(w->titleBarHeight * 0.5f) : 0.0f;
+            const float drop = w->groupBox ? Floor(w->titleBarHeight * 0.5f) : 0.0f;
             const Rect body(w->outerRect.min.x, w->outerRect.min.y + drop, w->outerRect.max.x, w->outerRect.max.y);
             if (bodyWithBorder) {
                 RectStyle rs;
@@ -1669,7 +1693,7 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
             if (w->groupBox && w->titleBarHeight > 0.0f) {
                 const float textX = body.min.x + std::max(w->padding.x, 8.0f);
                 const Font& titleFont = style.boldFont ? *style.boldFont : *g.font;  // UiStyle::boldFont
-                const float textW = std::ceil(titleFont.MeasureText(next.groupTitle, g.fontSize).x);
+                const float textW = Ceil(titleFont.MeasureText(next.groupTitle, g.fontSize).x);
                 gapMin = textX - 4.0f;
                 gapMax = textX + textW + 4.0f;
                 dl.AddTextClipped(titleFont, g.fontSize, {textX, w->outerRect.min.y}, StyleColor(g, UiColor::Text),
@@ -1748,7 +1772,7 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
             dl.AddRectFilled(w->menuBarRect, StyleColor(g, UiColor::MenuBarBg), CornerRadii(top, top, 0.0f, 0.0f));
         }
         if (border && !bodyWithBorder && w->chromeTop <= 0.0f) {
-            dl.AddRect(w->outerRect, StyleColor(g, UiColor::Border), rounding, borderSize);
+            RenderOutline(dl, w->outerRect, StyleColor(g, UiColor::Border), rounding, borderSize);
         }
         if (w->scrollbarY) {
             dl.AddRectFilled(track, StyleColor(g, UiColor::ScrollbarBg));
@@ -1777,8 +1801,8 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
         w->outerRect = fullRect;
     }
     const Vec2 contentMin = w->innerRect.min + w->padding;
-    w->contentStartX = std::floor(contentMin.x);
-    w->cursorStartPos = {std::floor(contentMin.x), std::floor(contentMin.y - w->scroll.y)};
+    w->contentStartX = Floor(contentMin.x);
+    w->cursorStartPos = {Floor(contentMin.x), Floor(contentMin.y - w->scroll.y)};
     w->cursorPos = w->cursorStartPos;
     w->cursorMaxPos = w->cursorStartPos;
     w->cursorPosPrevLine = w->cursorPos;
@@ -1787,8 +1811,8 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
     w->currLineTextBaseOffset = w->prevLineTextBaseOffset = 0.0f;
     w->indent = 0.0f;
     // Auto-sized windows get a fixed default width: a width relative to the window would feed back into its size.
-    w->itemWidth = fixedItemWidth ? std::floor(g.fontSize * 14.0f)
-                                    : std::floor(std::max(1.0f, (w->contentRegionMax.x - w->contentStartX) * 0.65f));
+    w->itemWidth = fixedItemWidth ? Floor(g.fontSize * 14.0f)
+                                    : Floor(std::max(1.0f, (w->contentRegionMax.x - w->contentStartX) * 0.65f));
     w->itemWidthStack.clear();
     w->groupStack.clear();
     w->idStack.assign(1, w->id);
@@ -1805,6 +1829,8 @@ bool Ui::Begin(std::string_view name, bool* open, uint32_t flags) {
     return !w->skipItems;
 }
 
+} // namespace
+
 void Ui::End() {
     UiState& g = *m;
     DZ_ASSERT(!g.windowStack.empty() && "End() without Begin()");
@@ -1815,23 +1841,23 @@ void Ui::End() {
         // small arrow in that corner says which way there is more.
         DrawList& dl = *w->dl;
         const Rect& r = w->innerRect;
-        const float h = std::min(std::floor(g.style.scrollFade), std::floor(r.Height() * 0.4f));
+        const float h = std::min(Floor(g.style.scrollFade), Floor(r.Height() * 0.4f));
         const Color bg = StyleColor(g, UiColor::ChildBg), clear = WithAlpha(bg, 0);
         const Color arrow = StyleColor(g, UiColor::Text, 0.7f);
-        const float size = std::max(5.0f, std::floor(g.fontSize * 0.45f));
-        const float ax = std::floor(r.max.x - size * 0.5f - 3.0f) + 0.5f;
+        const float size = std::max(5.0f, Floor(g.fontSize * 0.45f));
+        const float ax = Floor(r.max.x - size * 0.5f - 3.0f) + 0.5f;
         if (w->scroll.y > 0.0f && h > 0.0f) {
             dl.AddRectGradient(Rect(r.min.x, r.min.y, r.max.x, r.min.y + h), bg, clear, Gradient::Vertical);
-            RenderArrow(g, {ax, std::floor(r.min.y + size * 0.5f + 3.0f) + 0.5f}, size, 3, arrow);
+            RenderArrow(g, {ax, Floor(r.min.y + size * 0.5f + 3.0f) + 0.5f}, size, 3, arrow);
         }
         if (w->scroll.y < w->scrollMax.y && h > 0.0f) {
             dl.AddRectGradient(Rect(r.min.x, r.max.y - h, r.max.x, r.max.y), clear, bg, Gradient::Vertical);
-            RenderArrow(g, {ax, std::floor(r.max.y - size * 0.5f - 3.0f) + 0.5f}, size, 1, arrow);
+            RenderArrow(g, {ax, Floor(r.max.y - size * 0.5f - 3.0f) + 0.5f}, size, 1, arrow);
         }
     }
     w->dl->PopClipRect();
-    w->contentSize = {std::floor(std::max(0.0f, w->cursorMaxPos.x - w->cursorStartPos.x)),
-                      std::floor(std::max(0.0f, w->cursorMaxPos.y - w->cursorStartPos.y))};
+    w->contentSize = {Floor(std::max(0.0f, w->cursorMaxPos.x - w->cursorStartPos.x)),
+                      Floor(std::max(0.0f, w->cursorMaxPos.y - w->cursorStartPos.y))};
     g.windowStack.pop_back();
     g.current = g.windowStack.empty() ? nullptr : g.windowStack.back();
     UpdateAlpha(g);  // back to the parent's fade
@@ -1854,20 +1880,29 @@ bool Ui::BeginChild(std::string_view strId, Vec2 size, bool border, uint32_t fla
     Vec2 s = size;
     if (s.x <= 0.0f) s.x = std::max(avail.x + s.x, 4.0f);
     if (s.y <= 0.0f) s.y = std::max(avail.y + s.y, 4.0f);
+    // The child's window is found by an ID made from its item ID. Its name ("parent/id_XXXXXXXX") is only put together
+    // when the window is created: formatting it every frame (decrypting the parent's name to do so) used to cost each
+    // child region and group box more than everything else in its Begin.
+    constexpr uint32_t kChildSalt = 0x43484C44u;
+    const ID windowId = HashU32(kChildSalt, id);
+    Window* child = FindWindow(g, windowId);
     char name[512];
-    const auto pn = parent->name.decode();
-    std::snprintf(name, sizeof(name), DZ_STR("%s/%.*s_%08X"), pn.c_str(), int(strId.size()), strId.data(), id);
+    name[0] = 0;
+    if (!child) {
+        const auto pn = parent->name.decode();
+        std::snprintf(name, sizeof(name), DZ_STR("%s/%.*s_%08X"), pn.c_str(), int(strId.size()), strId.data(), id);
+    }
     g.nextWindow.hasPos = true;
     g.nextWindow.pos = parent->cursorPos;
     g.nextWindow.posCond = Cond::Always;
     g.nextWindow.pivot = {};
     g.nextWindow.hasSize = true;
-    g.nextWindow.size = {std::floor(s.x), std::floor(s.y)};
+    g.nextWindow.size = {Floor(s.x), Floor(s.y)};
     g.nextWindow.sizeCond = Cond::Always;
     g.nextWindow.childBorder = border;
     flags |= kWindowChild | WindowFlags::NoTitleBar | WindowFlags::NoResize | WindowFlags::NoMove |
              WindowFlags::NoCollapse | WindowFlags::NoShadow;
-    return Begin(name, nullptr, flags);
+    return BeginWindow(g, windowId, child, name, nullptr, flags);
 }
 
 void Ui::EndChild() {
@@ -2027,7 +2062,7 @@ void Ui::EndGroup() {
 void Ui::PushItemWidth(float width) {
     Window* w = m->current;
     w->itemWidthStack.push_back(w->itemWidth);
-    w->itemWidth = width == 0.0f ? std::floor((w->contentRegionMax.x - w->contentStartX) * 0.65f) : width;
+    w->itemWidth = width == 0.0f ? Floor((w->contentRegionMax.x - w->contentStartX) * 0.65f) : width;
 }
 
 void Ui::PopItemWidth() {
@@ -2084,7 +2119,7 @@ void Ui::PushID(std::string_view id) {
 
 void Ui::PushID(int id) {
     Window* w = m->current;
-    w->idStack.push_back(HashData(&id, sizeof(id), w->idStack.back()));
+    w->idStack.push_back(HashU32(uint32_t(id), w->idStack.back()));
 }
 
 void Ui::PushID(const void* id) {
@@ -2312,7 +2347,7 @@ namespace {
 // Puts the layout cursor at the top of row `y` as if every row above it had been submitted.
 void SeekRow(UiState& g, float y, float itemHeight) {
     Window* w = g.current;
-    w->cursorPos = {std::floor(w->contentStartX + w->indent), y};
+    w->cursorPos = {Floor(w->contentStartX + w->indent), y};
     w->cursorMaxPos.y = std::max(w->cursorMaxPos.y, y - g.style.itemSpacing.y);
     w->cursorPosPrevLine.y = y - itemHeight;
     w->prevLineHeight = itemHeight - g.style.itemSpacing.y;
@@ -2367,8 +2402,8 @@ bool ListClipper::Step() {
     }
     if (m_step <= 1) {
         const Rect& clip = w->clipRect;
-        int start = int(std::floor((clip.min.y - m_startY) / m_itemHeight));
-        int end = int(std::ceil((clip.max.y - m_startY) / m_itemHeight));
+        int start = int(Floor((clip.min.y - m_startY) / m_itemHeight));
+        int end = int(Ceil((clip.max.y - m_startY) / m_itemHeight));
         start = std::clamp(start, first, m_count);
         end = std::clamp(end, start, m_count);
         m_step = 2;

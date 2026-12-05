@@ -44,7 +44,7 @@ bool MultiComponent(Ui& ui, UiState& g, std::string_view label, int count, Fn co
     const std::string_view text = VisibleText(label);
     const float total = ui.CalcItemWidth();
     const float spacing = g.style.itemInnerSpacing.x;
-    const float each = std::max(1.0f, std::floor((total - spacing * float(count - 1)) / float(count)));
+    const float each = std::max(1.0f, Floor((total - spacing * float(count - 1)) / float(count)));
     bool changed = false;
     const bool labelAbove = g.style.labelPlacement == LabelPlacement::Above && !text.empty();
     ui.BeginGroup();
@@ -77,8 +77,8 @@ bool Ui::ToggleSwitch(std::string_view label, bool* value) {
     if (w->skipItems) return false;
     const auto [id, text] = ParseLabel(label, w->idStack.back());
     const float height = FrameHeight(g);
-    const float trackH = std::floor(height * 0.8f);
-    const float trackW = std::floor(trackH * 1.8f);
+    const float trackH = Floor(height * 0.8f);
+    const float trackW = Floor(trackH * 1.8f);
     const Vec2 pos = w->cursorPos;
     const float labelW = text.empty() ? 0.0f : g.style.itemInnerSpacing.x + TextSize(g, text).x;
     const Rect total(pos, {pos.x + trackW + labelW, pos.y + height});
@@ -98,7 +98,7 @@ bool Ui::ToggleSwitch(std::string_view label, bool* value) {
     w->storage.SetFloat(id, t);
 
     DrawList& dl = *w->dl;
-    const Rect track = Rect::FromPosSize({pos.x, pos.y + std::floor((height - trackH) * 0.5f)}, {trackW, trackH});
+    const Rect track = Rect::FromPosSize({pos.x, pos.y + Floor((height - trackH) * 0.5f)}, {trackW, trackH});
     const float cy = track.Center().y;
     const float hover = ItemAnim(g, id, kAnimHover, hovered, g.style.hoverTime);
     const Color off = LerpColor(StyleColor(g, UiColor::FrameBg), StyleColor(g, UiColor::FrameBgHovered), hover);
@@ -107,8 +107,8 @@ bool Ui::ToggleSwitch(std::string_view label, bool* value) {
     switch (g.style.toggleShape) {
     case ToggleShape::Thin: {
         // Material: a thin track under a knob that overhangs it, the knob taking the accent color when on.
-        const float knobR = std::floor(height * 0.36f);
-        const float thinH = std::floor(knobR * 1.1f);
+        const float knobR = Floor(height * 0.36f);
+        const float thinH = Floor(knobR * 1.1f);
         const Rect thin(track.min.x + knobR * 0.4f, cy - thinH * 0.5f, track.max.x - knobR * 0.4f, cy + thinH * 0.5f);
         dl.AddRectFilled(thin, LerpColor(off, ScaleAlpha(accent, 0.55f), t), thinH * 0.5f);
         const float x = Lerp(track.min.x + knobR, track.max.x - knobR, t);

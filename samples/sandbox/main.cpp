@@ -26,6 +26,7 @@
 #include "drizzy/ui.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -34,11 +35,27 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <new>
 #include <string>
 #include <vector>
 
 using namespace drizzy;
 using namespace sandbox;
+
+// Every heap allocation in the process is counted (the libraries are linked in statically, so this covers them): the
+// benchmark reports allocations per frame, which should be 0 for a UI at rest.
+static std::atomic<uint64_t> g_heapAllocations{0};
+
+void* operator new(size_t size) {
+    g_heapAllocations.fetch_add(1, std::memory_order_relaxed);
+    for (;;) {
+        if (void* p = std::malloc(size ? size : 1)) return p;
+        if (std::new_handler handler = std::get_new_handler()) handler();
+        else throw std::bad_alloc();
+    }
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -61,6 +78,7 @@ struct Options {
     std::string api = "d3d11";
     std::string output;
     Scene scene = Scene::Shapes;
+    bool sceneGiven = false;  // bench: --scene drizmenu runs the DrizMenu cases alone
     uint32_t width = 1280, height = 720;
     uint32_t frames = 0;  // window: quit after N frames (0 = run until closed); bench: frames measured per case
     uint32_t count = 0;   // stress item count (0 = default)
@@ -141,6 +159,7 @@ bool ParseOptions(int argc, char** argv, Options& o) {
                 }
             }
             if (!found) return false;
+            o.sceneGiven = true;
         } else if (arg == "--size") {
             if (!takeValue() || sscanf_s(value, "%ux%u", &o.width, &o.height) != 2 || !o.width || !o.height) return false;
         } else if (arg == "--mouse") {
@@ -498,6 +517,91 @@ int RunBench(const Options& o) {
     }
     if (o.count) shapeCounts = labelCounts = rowCounts = {o.count};
 
+    // The DrizMenu demo (the sandbox's key 0), one case per tab: click the tab, let the switch settle, then measure it
+    // at rest with the mouse away from the menu. Median build time and heap allocations per frame are reported too.
+    auto runDrizMenu = [&] {
+        Ui& ui = app->ui;
+        UiInput& in = ui.Input();
+        const uint32_t frames = o.frames ? o.frames : 1000u;
+        std::vector<double> samples(frames);
+        auto frame = [&]() -> const DrawData& { return app->Build(Scene::DrizMenu, size, 0.0f, 1.0f / 60.0f); };
+        auto settle = [&](int count) {
+            for (int i = 0; i < count; ++i) {
+                host->RenderFrame(frame(), false);
+                double gpu;
+                host->WaitGpuTime(gpu);
+            }
+        };
+        auto measure = [&](const char* name) {
+            double buildMs = 0.0, submitMs = 0.0, gpuMs = 0.0;
+            uint32_t gpuSamples = 0;
+            const uint64_t allocations = g_heapAllocations.load(std::memory_order_relaxed);
+            uint64_t buildAllocations = 0;
+            for (uint32_t i = 0; i < frames; ++i) {
+                const uint64_t a0 = g_heapAllocations.load(std::memory_order_relaxed);
+                const int64_t t0 = Now();
+                const DrawData& data = frame();
+                samples[i] = TicksToMs(Now() - t0);
+                buildAllocations += g_heapAllocations.load(std::memory_order_relaxed) - a0;
+                buildMs += samples[i];
+                submitMs += host->RenderFrame(data, false);
+                double gpu = 0.0;
+                if (host->WaitGpuTime(gpu)) {
+                    gpuMs += gpu;
+                    ++gpuSamples;
+                }
+            }
+            const uint64_t allAllocations = g_heapAllocations.load(std::memory_order_relaxed) - allocations;
+            std::nth_element(samples.begin(), samples.begin() + frames / 2, samples.end());
+            const RenderStats stats = host->Stats();
+            std::printf("%12s %8u %6u %10.4f %10.4f %10.4f %10.4f %8.2f %8.2f\n", name, stats.prims, stats.drawCalls,
+                        buildMs / frames, samples[frames / 2], submitMs / frames,
+                        gpuSamples ? gpuMs / gpuSamples / gpuRepeat : 0.0, double(buildAllocations) / frames,
+                        double(allAllocations - buildAllocations) / frames);
+        };
+        std::printf("\nDrizMenu: the demo's game menu (key 0 in the sandbox), each tab at rest with the mouse away from\n"
+                    "it; build = the whole UI frame, NewFrame to Render; allocs = heap allocations per frame, while\n"
+                    "building it and while rendering it\n");
+        std::printf("%12s %8s %6s %10s %10s %10s %10s %8s %8s\n", "tab", "prims", "draws", "build ms", "median ms",
+                    "submit ms", "gpu ms", "allocs", "render");
+        app->drizMenuOpen = true;
+        in.mousePos = {-1e30f, -1e30f};
+        settle(30);
+        for (int tab = 0; tab < demo::DrizMenuTabCount(); ++tab) {
+            in.mousePos = demo::DrizMenuTabCenter(tab);
+            settle(2);
+            in.mouseDown[0] = true;
+            settle(1);
+            in.mouseDown[0] = false;
+            settle(2);
+            in.mousePos = {-1e30f, -1e30f};
+            settle(60);  // the tab switch, hover fades and slider fills finish
+            measure(demo::DrizMenuTabName(tab));
+        }
+        // The Visuals tab (the busiest one) with the mouse on a checkbox row: hover states, and the background effect
+        // reaching for the cursor.
+        in.mousePos = demo::DrizMenuTabCenter(2);
+        settle(2);
+        in.mouseDown[0] = true;
+        settle(1);
+        in.mouseDown[0] = false;
+        settle(2);
+        in.mousePos = demo::DrizMenuTabCenter(0) + Vec2(160.0f, 40.0f) * (size.y >= 1080.0f ? size.y / 1080.0f : 1.0f);
+        settle(60);
+        measure("hovered");
+        // Closed: the info bar alone (the menu's hotkeys stay live).
+        in.mousePos = {-1e30f, -1e30f};
+        app->drizMenuOpen = false;
+        settle(60);
+        measure("closed");
+        app->drizMenuOpen = true;
+    };
+    if (o.sceneGiven && o.scene == Scene::DrizMenu) {
+        runDrizMenu();
+        app->Release(*host);
+        return ReportDebugLayer(*host);
+    }
+
     std::printf("\nShapes: rounded rects, circles, outlined rects, lines, plain rects (6-28 px), all moving\n");
     std::printf(header, "shapes", "prims", "draws", "build ms", "submit ms", "gpu ms", "ns/prim");
     for (uint32_t count : shapeCounts) {
@@ -611,6 +715,7 @@ int RunBench(const Options& o) {
             return ui.Render();
         });
     }
+    runDrizMenu();
     app->Release(*host);
     return ReportDebugLayer(*host);
 }
